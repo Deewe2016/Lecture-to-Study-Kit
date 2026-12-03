@@ -284,7 +284,7 @@ export default function AiAssistantPage() {
     setError('');
     setNotice('');
     try {
-      const data = await apiRequest('grade', { content: sourceText, fileName: sourceName, rubric });
+      const data = await apiRequest('grade', { content: sourceText, fileName: sourceName, rubric, profile: { age: user?.age ?? null, grade: user?.grade || 'Not provided' } });
       setGradeResult(data.result as GradeResult);
       setNotice('Grading is complete. Review the feedback and targeted hints below.');
     } catch (e) {
