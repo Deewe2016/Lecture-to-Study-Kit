@@ -58,7 +58,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import NotFound from '@/pages/not-found';
 import AuthPage from '@/pages/auth';
 import LandingPage, { Brand } from '@/pages/landing';
-import AiChatPage from '@/pages/ai-chat';
+import AiAssistantPage from '@/pages/ai-assistant';
 import ChatPage from '@/pages/chat';
 import FilesPage from '@/pages/files';
 import DocumentPage from '@/pages/document';
@@ -73,7 +73,7 @@ import {
 } from '@/lib/auth';
 import './index.css';
 
-export { AiChatPage };
+
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
 
@@ -838,7 +838,7 @@ function Shell({
     { href: '/files', label: 'Files', icon: Folder },
     { href: '/calendar', label: 'Calendar', icon: CalendarDays },
     { href: '/chat', label: 'Chat', icon: MessageCircle },
-    { href: '/ai-chat', label: 'AI Chat', icon: Sparkles },
+    { href: '/assistant', label: 'AI Assistant', icon: Sparkles },
   ];
 
   return (
@@ -4153,8 +4153,8 @@ function Router() {
           />
 
           <Route
-            path="/ai-chat"
-            component={AiChatPage}
+            path="/assistant"
+            component={AiAssistantPage}
           />
 
           <Route
