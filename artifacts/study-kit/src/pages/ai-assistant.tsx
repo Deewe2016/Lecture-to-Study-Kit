@@ -39,10 +39,58 @@ async function extractPdfText(file: File): Promise<string> {
   return pages.join('\n\n').trim();
 }
 
+async function extractDocxText(file: File): Promise<string> {
+  const buffer = await file.arrayBuffer();
+  const view = new DataView(buffer);
+  const bytes = new Uint8Array(buffer);
+  let endRecord = -1;
+  for (let offset = Math.max(0, bytes.length - 65557); offset <= bytes.length - 22; offset += 1) {
+    if (view.getUint32(offset, true) === 0x06054b50) endRecord = offset;
+  }
+  if (endRecord < 0) throw new Error('This Word document could not be opened.');
+  const entryCount = view.getUint16(endRecord + 10, true);
+  let cursor = view.getUint32(endRecord + 16, true);
+  const decoder = new TextDecoder();
+  let documentEntry: { method: number; compressedSize: number; localOffset: number } | null = null;
+  for (let index = 0; index < entryCount; index += 1) {
+    if (view.getUint32(cursor, true) !== 0x02014b50) break;
+    const method = view.getUint16(cursor + 10, true);
+    const compressedSize = view.getUint32(cursor + 20, true);
+    const nameLength = view.getUint16(cursor + 28, true);
+    const extraLength = view.getUint16(cursor + 30, true);
+    const commentLength = view.getUint16(cursor + 32, true);
+    const localOffset = view.getUint32(cursor + 42, true);
+    const name = decoder.decode(bytes.slice(cursor + 46, cursor + 46 + nameLength));
+    if (name === 'word/document.xml') documentEntry = { method, compressedSize, localOffset };
+    cursor += 46 + nameLength + extraLength + commentLength;
+  }
+  if (!documentEntry) throw new Error('This Word document does not contain readable document text.');
+  const local = documentEntry.localOffset;
+  const nameLength = view.getUint16(local + 26, true);
+  const extraLength = view.getUint16(local + 28, true);
+  const dataStart = local + 30 + nameLength + extraLength;
+  const compressed = bytes.slice(dataStart, dataStart + documentEntry.compressedSize);
+  let xml: string;
+  if (documentEntry.method === 0) {
+    xml = decoder.decode(compressed);
+  } else if (documentEntry.method === 8) {
+    const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate-raw' as CompressionFormat));
+    xml = await new Response(stream).text();
+  } else {
+    throw new Error('This Word document uses an unsupported compression format.');
+  }
+  const parsed = new DOMParser().parseFromString(xml, 'application/xml');
+  if (parsed.querySelector('parsererror')) throw new Error('This Word document contains invalid document data.');
+  return Array.from(parsed.getElementsByTagName('w:p')).map(paragraph =>
+    Array.from(paragraph.getElementsByTagName('w:t')).map(node => node.textContent || '').join('')
+  ).join('\n').trim();
+}
+
 async function extractFileText(file: File): Promise<string> {
   if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) return extractPdfText(file);
+  if (/\.docx$/i.test(file.name) || file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') return extractDocxText(file);
   if (file.type.startsWith('text/') || /\.(txt|md|csv|html|rtf)$/i.test(file.name)) return file.text();
-  throw new Error('Supported uploads are PDF and text files. You can also choose documents saved in Flexus Files.');
+  throw new Error('Supported uploads are PDF, Word documents (.docx), and text files. Flexus documents are also supported.');
 }
 
 export default function AiAssistantPage() {
@@ -288,9 +336,9 @@ export default function AiAssistantPage() {
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" onClick={() => fileInputRef.current?.click()} disabled={busy} className="focus-ring inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-50"><Upload size={16} /> Upload from computer</button>
             <button type="button" onClick={() => void loadLibrary()} disabled={busy || loadingLibrary} className="focus-ring inline-flex h-10 items-center gap-2 rounded-lg border border-border bg-card px-4 text-sm font-medium hover:bg-secondary disabled:opacity-50">{loadingLibrary ? <Loader2 className="animate-spin" size={16} /> : <FolderOpen size={16} />} Choose from Files</button>
-            <input ref={fileInputRef} type="file" accept=".pdf,.txt,.md,.csv,.html,.rtf,application/pdf,text/*" className="hidden" onChange={chooseUpload} />
+            <input ref={fileInputRef} type="file" accept=".pdf,.docx,.txt,.md,.csv,.html,.rtf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/*" className="hidden" onChange={chooseUpload} />
           </div>
-          <p className="mt-3 text-xs text-muted-foreground">Supported: PDF and text files, plus documents already saved in Flexus Files.</p>
+          <p className="mt-3 text-xs text-muted-foreground">Supported: PDF, Word (.docx), and text files, plus documents already saved in Flexus Files.</p>
           {sourceName && <div className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2.5"><div className="flex min-w-0 items-center gap-2 text-sm"><FileText size={16} className="shrink-0 text-muted-foreground" /><span className="truncate">{sourceName}</span><span className="shrink-0 text-xs text-muted-foreground">{sourceText.length.toLocaleString()} characters</span></div><button type="button" aria-label="Remove selected file" onClick={() => { setSourceText(''); setSourceName(''); setRubric(null); setGradeResult(null); }} className="rounded p-1 text-muted-foreground hover:bg-secondary hover:text-foreground"><X size={16} /></button></div>}
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-3">
