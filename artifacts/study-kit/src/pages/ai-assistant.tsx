@@ -1,4 +1,5 @@
 import { FormEvent, useRef, useState } from 'react';
+import { Link } from 'wouter';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { FileText, FolderOpen, Loader2, MessageSquare, Save, Send, Upload, X } from 'lucide-react';
@@ -323,6 +324,13 @@ export default function AiAssistantPage() {
         <h1 className="mt-2 text-2xl font-semibold tracking-tight">AI Assistant</h1>
         <p className="mt-1 text-sm text-muted-foreground">Review assignments, build a rubric, and get study support calibrated to your level.</p>
       </header>
+
+      {(!user?.age || !user?.grade) && (
+        <div className="rounded-lg border border-border bg-secondary/40 px-4 py-3 text-sm text-muted-foreground">
+          Please set your age and grade in Settings so the AI can personalize grading for you.{' '}
+          <Link href="/settings" className="font-medium text-foreground underline underline-offset-4 hover:opacity-80">Go to Settings</Link>
+        </div>
+      )}
 
       <section className="rounded-xl border border-border bg-card p-5 shadow-sm sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
