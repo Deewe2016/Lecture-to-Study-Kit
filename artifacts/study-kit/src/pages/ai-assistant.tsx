@@ -151,7 +151,7 @@ export default function AiAssistantPage() {
       const docs = await docsResponse.json().catch(() => []);
       if (!filesResponse.ok || !docsResponse.ok) throw new Error('Could not load your Flexus files.');
       const fileItems: LibraryItem[] = (Array.isArray(files) ? files : [])
-        .filter((file: FileRow) => /\.pdf$|\.txt$|\.md$|\.csv$|\.html$|\.rtf$/i.test(file.name) || file.type === 'application/pdf' || file.type.startsWith('text/'))
+        .filter((file: FileRow) => /\.pdf$|\.docx$|\.txt$|\.md$|\.csv$|\.html$|\.rtf$/i.test(file.name) || file.type === 'application/pdf' || file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' || file.type.startsWith('text/'))
         .map((file: FileRow) => ({ id: file.id, name: file.name, kind: 'file', file }));
       const documentItems: LibraryItem[] = (Array.isArray(docs) ? docs : [])
         .map((document: DocumentRow) => ({ id: document.id, name: document.title, kind: 'document', document }));
