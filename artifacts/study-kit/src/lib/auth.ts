@@ -6,6 +6,8 @@ export type AuthUser = {
   id: string;
   email: string;
   name: string;
+  age?: number;
+  grade?: string;
 };
 
 type AuthSession = {
@@ -14,7 +16,7 @@ type AuthSession = {
   user: {
     id: string;
     email?: string;
-    user_metadata?: { full_name?: string };
+    user_metadata?: { full_name?: string; age?: number; grade?: string };
   };
 };
 
@@ -29,6 +31,8 @@ function toUser(user: AuthSession['user']): AuthUser {
     id: user.id,
     email: user.email || '',
     name: user.user_metadata?.full_name?.trim() || user.email?.split('@')[0] || 'Student',
+    age: typeof user.user_metadata?.age === 'number' ? user.user_metadata.age : undefined,
+    grade: typeof user.user_metadata?.grade === 'string' ? user.user_metadata.grade : undefined,
   };
 }
 
@@ -175,10 +179,10 @@ async function refreshSession(session: AuthSession): Promise<AuthUser | null> {
   }
 }
 
-export async function signUp(name: string, email: string, password: string): Promise<AuthUser | null> {
+export async function signUp(name: string, email: string, password: string, age: number, grade: string): Promise<AuthUser | null> {
   const session = await request<AuthSession>('/auth/v1/signup', {
     method: 'POST',
-    body: JSON.stringify({ email, password, data: { full_name: name } }),
+    body: JSON.stringify({ email, password, data: { full_name: name, age, grade } }),
   });
 
   if (!session.access_token) return null;
