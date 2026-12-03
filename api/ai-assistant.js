@@ -7,27 +7,77 @@ const OUT_OF_SCOPE = "I can only help with study-related questions.";
 
 async function groq(messages, options = {}) {
   const apiKey = process.env.GROQ_API_KEY;
-  if (!apiKey) throw new Error("AI Assistant is not configured.");
-  const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({
-      model: MODEL,
-      temperature: options.temperature ?? 0.2,
-      max_tokens: options.max_tokens ?? 3000,
-      ...(options.json ? { response_format: { type: "json_object" } } : {}),
-      messages,
-    }),
-  });
-  const body = await response.text().catch(() => "");
-  if (!response.ok) {
-    console.error("AI Assistant Groq error:", { status: response.status, body: body.slice(0, 1000) });
-    throw new Error("AI Assistant is temporarily unavailable. Please try again.");
+  if (!apiKey) {
+    console.error("AI Assistant configuration error: GROQ_API_KEY is missing.");
+    throw new Error("GROQ_API_KEY is not configured in the server environment.");
   }
+
+  const requestPayload = {
+    model: MODEL,
+    temperature: options.temperature ?? 0.2,
+    max_tokens: options.max_tokens ?? 3000,
+    ...(options.json ? { response_format: { type: "json_object" } } : {}),
+    messages,
+  };
+  const debugLabel = options.debugLabel;
+  if (debugLabel) {
+    console.log(`Ask AI Groq request (${debugLabel}):`, JSON.stringify(requestPayload, null, 2));
+    console.log("Ask AI Groq configuration:", {
+      model: MODEL,
+      hasGroqApiKey: Boolean(apiKey),
+      apiKeySource: "GROQ_API_KEY",
+    });
+  }
+
+  let response;
+  try {
+    response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify(requestPayload),
+    });
+  } catch (error) {
+    console.error(`Groq network/fetch error${debugLabel ? ` (${debugLabel})` : ""}:`, error);
+    throw new Error(`Could not connect to Groq: ${error instanceof Error ? error.message : String(error)}`);
+  }
+
+  const body = await response.text().catch((error) => {
+    console.error("Could not read Groq response body:", error);
+    return "";
+  });
+  if (debugLabel) {
+    console.log(`Ask AI Groq response (${debugLabel}):`, {
+      status: response.status,
+      statusText: response.statusText,
+      ok: response.ok,
+      body,
+    });
+  }
+
+  if (!response.ok) {
+    console.error("AI Assistant Groq HTTP error:", { status: response.status, statusText: response.statusText, body });
+    let detail = body;
+    try {
+      const errorData = JSON.parse(body);
+      detail = errorData?.error?.message || errorData?.message || body;
+    } catch {
+      // Preserve the raw response body for diagnostics.
+    }
+    throw new Error(`Groq HTTP ${response.status}: ${detail || response.statusText || "No response details returned."}`);
+  }
+
   let parsed;
-  try { parsed = JSON.parse(body); } catch { throw new Error("AI Assistant returned an unreadable response. Please try again."); }
+  try {
+    parsed = JSON.parse(body);
+  } catch (error) {
+    console.error("AI Assistant could not parse Groq response JSON:", error, body);
+    throw new Error(`Groq returned an invalid JSON response: ${error instanceof Error ? error.message : String(error)}`);
+  }
   const content = parsed?.choices?.[0]?.message?.content;
-  if (typeof content !== "string" || !content.trim()) throw new Error("AI Assistant returned an empty response. Please try again.");
+  if (typeof content !== "string" || !content.trim()) {
+    console.error("AI Assistant received an empty Groq message:", parsed);
+    throw new Error("Groq returned an empty response. Check the server logs for the full response.");
+  }
   return content.trim();
 }
 
@@ -142,14 +192,14 @@ export default async function handler(req, res) {
       const classification = await groq([
         { role: "system", content: "Classify whether the user's latest request is primarily about learning, schoolwork, studying, academic writing, a school subject, practice, or educational planning. Non-study requests include entertainment, general chit-chat, personal advice unrelated to school, shopping, coding for non-school purposes, and unrelated factual curiosity. Return only JSON: { \"study_related\": true } or { \"study_related\": false }." },
         { role: "user", content: latest },
-      ], { json: true, temperature: 0, max_tokens: 80 });
+      ], { json: true, temperature: 0, max_tokens: 80, debugLabel: "ask-classification" });
       let scope;
       try { scope = parseJson(classification); } catch { scope = { study_related: false }; }
       if (scope.study_related !== true) return res.status(200).json({ answer: OUT_OF_SCOPE });
       const answer = await groq([
         { role: "system", content: "You are Flexus AI Assistant, a study-only educational tutor. " + profileContext(body.profile) + " Help with concepts, essay planning, study strategies, practice questions, and school assignments. Give explanations and hints that build understanding. Keep content age-appropriate. If asked for something outside studying, respond exactly: " + OUT_OF_SCOPE },
         ...messages,
-      ], { temperature: 0.5, max_tokens: 1800 });
+      ], { temperature: 0.5, max_tokens: 1800, debugLabel: "ask-answer" });
       return res.status(200).json({ answer });
     }
 
