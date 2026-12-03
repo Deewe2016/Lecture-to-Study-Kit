@@ -113,13 +113,24 @@ export default function AiAssistantPage() {
   const [chatBusy, setChatBusy] = useState(false);
 
   const apiRequest = async (action: string, payload: Record<string, unknown>) => {
+    const requestBody = { action, ...payload };
+    if (action === 'ask') console.log('Ask AI frontend request:', requestBody);
     const response = await fetch('/api/ai-assistant', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, ...payload }),
+      body: JSON.stringify(requestBody),
     });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data?.error || 'The AI Assistant request failed.');
+    const responseText = await response.text();
+    let data: any = {};
+    try {
+      data = responseText ? JSON.parse(responseText) : {};
+    } catch {
+      data = { error: responseText || 'The API returned an empty, non-JSON response.' };
+    }
+    if (action === 'ask') {
+      console.log('Ask AI frontend API response:', { status: response.status, ok: response.ok, body: data });
+    }
+    if (!response.ok) throw new Error(data?.error || `AI Assistant API returned HTTP ${response.status}.`);
     return data;
   };
 
@@ -311,7 +322,16 @@ export default function AiAssistantPage() {
       });
       setChatMessages(current => [...current, { role: 'assistant', content: String(data.answer || 'I can only help with study-related questions.') }]);
     } catch (e) {
-      setChatMessages(current => [...current, { role: 'assistant', content: e instanceof Error ? e.message : 'AI Assistant is unavailable right now.' }]);
+      console.error('Ask AI request failed:', e, {
+        endpoint: '/api/ai-assistant',
+        action: 'ask',
+        request: {
+          messages: history.slice(-12),
+          profile: { age: user?.age ?? null, grade: user?.grade || 'Not provided' },
+        },
+      });
+      const errorMessage = e instanceof Error ? e.message : String(e);
+      setChatMessages(current => [...current, { role: 'assistant', content: `Ask AI error: ${errorMessage || 'Unknown error. Check the browser console for details.'}` }]);
     } finally {
       setChatBusy(false);
     }
