@@ -45,6 +45,7 @@ import {
   Plus,
   RotateCcw,
   Search,
+  Settings,
   Sparkles,
   Target,
   UploadCloud,
@@ -59,6 +60,7 @@ import NotFound from '@/pages/not-found';
 import AuthPage from '@/pages/auth';
 import LandingPage, { Brand } from '@/pages/landing';
 import AiAssistantPage from '@/pages/ai-assistant';
+import SettingsPage from '@/pages/settings';
 import ChatPage from '@/pages/chat';
 import FilesPage from '@/pages/files';
 import DocumentPage from '@/pages/document';
@@ -839,6 +841,7 @@ function Shell({
     { href: '/calendar', label: 'Calendar', icon: CalendarDays },
     { href: '/chat', label: 'Chat', icon: MessageCircle },
     { href: '/assistant', label: 'AI Assistant', icon: Sparkles },
+    { href: '/settings', label: 'Settings', icon: Settings },
   ];
 
   return (
@@ -4155,6 +4158,11 @@ function Router() {
           <Route
             path="/assistant"
             component={AiAssistantPage}
+          />
+
+          <Route
+            path="/settings"
+            component={SettingsPage}
           />
 
           <Route
