@@ -80,7 +80,15 @@ export default async function handler(req, res) {
         criteria: Array.isArray(item.criteria) ? item.criteria.map(clean).filter(Boolean).slice(0, 6) : [],
       }));
       const totalWeight = rubric.categories.reduce((sum, item) => sum + item.weight, 0);
-      if (totalWeight !== 100) rubric.categories = rubric.categories.map(item => ({ ...item, weight: Math.round(item.weight / totalWeight * 100) }));
+      if (totalWeight !== 100) {
+        const normalized = rubric.categories.map((item, index) => ({
+          ...item,
+          weight: index === rubric.categories.length - 1 ? 0 : Math.floor(item.weight / totalWeight * 100),
+        }));
+        const assigned = normalized.reduce((sum, item) => sum + item.weight, 0);
+        normalized[normalized.length - 1].weight = 100 - assigned;
+        rubric.categories = normalized;
+      }
       rubric.totalPoints = 100;
       return res.status(200).json({ rubric });
     }
@@ -113,10 +121,14 @@ export default async function handler(req, res) {
       result.grade = clean(result.grade) || (result.score >= 90 ? "A" : result.score >= 80 ? "B" : result.score >= 70 ? "C" : result.score >= 60 ? "D" : "Needs improvement");
       const failing = result.categories.filter(item => item.score / item.maxScore < 0.6);
       const struggling = result.score < 60 || failing.length >= 2;
+      const categoryHints = result.categories
+        .filter(item => item.score / item.maxScore < 0.6)
+        .map(item => item.hint)
+        .filter(Boolean)
+        .slice(0, 5);
+      const nextStepHints = Array.isArray(result.nextSteps) ? result.nextSteps.map(clean).filter(Boolean).slice(0, 3) : [];
       result.targetedHints = struggling
-        ? (result.categories.filter(item => item.score / item.maxScore < 0.6).map(item => item.hint).filter(Boolean).slice(0, 5).length
-          ? result.categories.filter(item => item.score / item.maxScore < 0.6).map(item => item.hint).filter(Boolean).slice(0, 5)
-          : (Array.isArray(result.nextSteps) ? result.nextSteps.map(clean).filter(Boolean).slice(0, 3) : []))
+        ? (categoryHints.length ? categoryHints : nextStepHints.length ? nextStepHints : ["Review the rubric category where you lost the most points and identify one specific example that could strengthen your work."])
         : [];
       result.strengths = Array.isArray(result.strengths) ? result.strengths.map(clean).filter(Boolean).slice(0, 6) : [];
       result.nextSteps = Array.isArray(result.nextSteps) ? result.nextSteps.map(clean).filter(Boolean).slice(0, 6) : [];
