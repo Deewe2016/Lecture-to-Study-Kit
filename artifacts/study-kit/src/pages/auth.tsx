@@ -7,6 +7,8 @@ export default function AuthPage({ onAuthenticated }: { onAuthenticated: (user: 
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [age, setAge] = useState('');
+  const [grade, setGrade] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -19,6 +21,14 @@ export default function AuthPage({ onAuthenticated }: { onAuthenticated: (user: 
       setError('Please enter your name.');
       return;
     }
+    if (mode === 'signup' && (!age || !Number.isInteger(Number(age)) || Number(age) < 3 || Number(age) > 100)) {
+      setError('Please enter a valid age.');
+      return;
+    }
+    if (mode === 'signup' && !grade) {
+      setError('Please select your school grade.');
+      return;
+    }
     if (password.length < 8) {
       setError('Password must be at least 8 characters.');
       return;
@@ -27,7 +37,7 @@ export default function AuthPage({ onAuthenticated }: { onAuthenticated: (user: 
     setBusy(true);
     try {
       if (mode === 'signup') {
-        const user = await signUp(name.trim(), email.trim(), password);
+        const user = await signUp(name.trim(), email.trim(), password, Number(age), grade);
         if (user) onAuthenticated(user);
         else setMessage('Account created. Check your email to confirm your account, then log in.');
       } else {
@@ -51,7 +61,13 @@ export default function AuthPage({ onAuthenticated }: { onAuthenticated: (user: 
       </div>
 
       <form onSubmit={submit} className="rounded-2xl border border-border bg-card p-6 shadow-xl sm:p-8">
-        {mode === 'signup' && <label className="block text-sm font-medium">Name<input value={name} onChange={e => setName(e.target.value)} autoComplete="name" placeholder="Your name" className="focus-ring mt-2 h-11 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none" /></label>}
+        {mode === 'signup' && <>
+          <label className="block text-sm font-medium">Name<input value={name} onChange={e => setName(e.target.value)} autoComplete="name" placeholder="Your name" required className="focus-ring mt-2 h-11 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none" /></label>
+          <div className="mt-4 grid grid-cols-2 gap-3">
+            <label className="block text-sm font-medium">Age<input value={age} onChange={e => setAge(e.target.value)} type="number" min="3" max="100" step="1" required placeholder="Age" className="focus-ring mt-2 h-11 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none" /></label>
+            <label className="block text-sm font-medium">School grade<select value={grade} onChange={e => setGrade(e.target.value)} required className="focus-ring mt-2 h-11 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none"><option value="">Select grade</option><option value="Kindergarten">Kindergarten</option><option value="1st grade">1st grade</option><option value="2nd grade">2nd grade</option><option value="3rd grade">3rd grade</option><option value="4th grade">4th grade</option><option value="5th grade">5th grade</option><option value="6th grade">6th grade</option><option value="7th grade">7th grade</option><option value="8th grade">8th grade</option><option value="9th grade">9th grade</option><option value="10th grade">10th grade</option><option value="11th grade">11th grade</option><option value="12th grade">12th grade</option><option value="College">College</option><option value="Other">Other</option></select></label>
+          </div>
+        </>}
         <label className={`block text-sm font-medium ${mode === 'signup' ? 'mt-4' : ''}`}>Email<input value={email} onChange={e => setEmail(e.target.value)} type="email" autoComplete="email" placeholder="you@example.com" required className="focus-ring mt-2 h-11 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none" /></label>
         <label className="mt-4 block text-sm font-medium">Password<input value={password} onChange={e => setPassword(e.target.value)} type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} placeholder="At least 8 characters" minLength={8} required className="focus-ring mt-2 h-11 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none" /></label>
 
