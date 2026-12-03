@@ -197,6 +197,32 @@ export async function signIn(email: string, password: string): Promise<AuthUser>
   return saveSession(session);
 }
 
+export async function updateProfile(age: number, grade: string): Promise<AuthUser> {
+  const session = readSession();
+  if (!session?.access_token) throw new Error('Your session expired. Please log in again.');
+
+  let updatedUser: AuthSession['user'];
+  try {
+    updatedUser = await request<AuthSession['user']>('/auth/v1/user', {
+      method: 'PUT',
+      body: JSON.stringify({ data: { age, grade } }),
+    }, session.access_token);
+  } catch (error) {
+    const refreshedToken = await refreshAccessToken();
+    if (!refreshedToken) throw error;
+    updatedUser = await request<AuthSession['user']>('/auth/v1/user', {
+      method: 'PUT',
+      body: JSON.stringify({ data: { age, grade } }),
+    }, refreshedToken);
+  }
+
+  const current = readSession();
+  if (!current) throw new Error('Your session expired. Please log in again.');
+  const updatedSession = { ...current, user: updatedUser };
+  localStorage.setItem(SESSION_KEY, JSON.stringify(updatedSession));
+  return toUser(updatedUser);
+}
+
 export async function getCurrentUser(): Promise<AuthUser | null> {
   const session = readSession();
   if (!session) return null;
