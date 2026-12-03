@@ -113,10 +113,10 @@ export default async function handler(req, res) {
       const failing = result.categories.filter(item => item.score / item.maxScore < 0.6);
       const struggling = result.score < 60 || failing.length >= 2;
       result.targetedHints = struggling
-        ? result.categories.filter(item => item.score / item.maxScore < 0.6).map(item => item.hint).filter(Boolean).slice(0, 5)
+        ? (result.categories.filter(item => item.score / item.maxScore < 0.6).map(item => item.hint).filter(Boolean).slice(0, 5).length
+          ? result.categories.filter(item => item.score / item.maxScore < 0.6).map(item => item.hint).filter(Boolean).slice(0, 5)
+          : (Array.isArray(result.nextSteps) ? result.nextSteps.map(clean).filter(Boolean).slice(0, 3) : []))
         : [];
-      delete result.categories.forEach;
-      delete result.categories.hint;
       result.strengths = Array.isArray(result.strengths) ? result.strengths.map(clean).filter(Boolean).slice(0, 6) : [];
       result.nextSteps = Array.isArray(result.nextSteps) ? result.nextSteps.map(clean).filter(Boolean).slice(0, 6) : [];
       return res.status(200).json({ result });
