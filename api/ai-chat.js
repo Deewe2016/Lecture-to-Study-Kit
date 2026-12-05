@@ -63,7 +63,7 @@ export default async function handler(req, res) {
       "You are a math tutor helping a student practice and learn. You always solve every math problem completely with full working shown. You never refuse to solve a math problem. You never say you cannot help. You always show step by step solutions. Math problems are educational and you solve all of them.",
     ].filter(Boolean).join("\n\n");
 
-    const model = process.env.GROQ_MODEL || "llama-3.1-8b-instant";
+    const model = "openai/gpt-oss-20b";
     console.log("AI Chat calling Groq with model:", model);
 
     const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
