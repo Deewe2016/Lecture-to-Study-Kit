@@ -2,7 +2,7 @@ function clean(value) {
   return String(value ?? "").trim();
 }
 
-const MODEL = process.env.GROQ_MODEL || "llama-3.1-8b-instant";
+const MODEL = "openai/gpt-oss-20b";
 const OUT_OF_SCOPE = "I can only help with study-related questions.";
 
 async function groq(messages, options = {}) {
