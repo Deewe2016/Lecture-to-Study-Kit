@@ -12,7 +12,7 @@ export default async function handler(req, res) {
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) return res.status(503).json({ error: "GROQ_API_KEY is not configured in Vercel." });
 
-  const requestedModel = req.body?.model === "llama-3.1-8b-instant" ? req.body.model : MODEL;
+  const requestedModel = req.body?.model === "openai/gpt-oss-20b" ? req.body.model : MODEL;
   const requestedSystemPrompt = typeof req.body?.systemPrompt === "string" && req.body.systemPrompt.trim()
     ? req.body.systemPrompt.trim().slice(0, 12000)
     : "You are the AI assistant inside a student study workspace. Be helpful, clear, accurate, and age-appropriate. Explain things simply when useful. Do not claim to have access to information you were not given. Keep responses reasonably concise unless the user asks for detail.";
@@ -74,7 +74,7 @@ export default async function handler(req, res) {
       body: JSON.stringify({
         model: requestedModel,
         temperature: 0.7,
-        ...(requestedModel === "llama-3.1-8b-instant" ? { max_tokens: 2000 } : {}),
+        ...(requestedModel === "openai/gpt-oss-20b" ? { max_tokens: 2000 } : {}),
         stream: true,
         messages: [
           {
