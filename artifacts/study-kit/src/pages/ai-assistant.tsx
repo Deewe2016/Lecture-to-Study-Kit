@@ -45,7 +45,7 @@ function loadMathJax(): Promise<void> {
   mathJaxWindow.MathJax = {
     tex: {
       inlineMath: [['$', '$'], ['\\(', '\\)']],
-      displayMath: [['$', '$'], ['\\[', '\\]']],
+      displayMath: [['$$', '$$'], ['\\[', '\\]']],
       processEscapes: true,
     },
     options: {
