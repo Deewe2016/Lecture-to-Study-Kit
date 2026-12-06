@@ -72,7 +72,47 @@ function isImage(file: FileForAnnotation) {
 }
 
 function isTextFile(file: FileForAnnotation) {
-  return file.type.toLowerCase().startsWith('text/') || /\.(txt|md|csv|log)$/i.test(file.name);
+  return file.type.toLowerCase().startsWith('text/') || /\.(txt|md|csv|json|log)$/i.test(file.name);
+}
+function fileExtension(file: FileForAnnotation) { return file.name.split('.').pop()?.toLowerCase() || ''; }
+async function readZipEntriesFromUrl(src: string): Promise<Record<string, string>> {
+  const response = await fetch(src);
+  if (!response.ok) throw new Error('Could not load this Office document.');
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  const view = new DataView(bytes.buffer);
+  const decoder = new TextDecoder();
+  let end = -1;
+  for (let offset = Math.max(0, bytes.length - 65557); offset <= bytes.length - 22; offset += 1) {
+    if (view.getUint32(offset, true) === 0x06054b50) end = offset;
+  }
+  if (end < 0) throw new Error('This Office document could not be opened.');
+  let cursor = view.getUint32(end + 16, true);
+  const count = view.getUint16(end + 10, true);
+  const entries: Record<string, string> = {};
+  for (let index = 0; index < count; index += 1) {
+    if (cursor + 46 > bytes.length || view.getUint32(cursor, true) !== 0x02014b50) break;
+    const method = view.getUint16(cursor + 10, true);
+    const compressedSize = view.getUint32(cursor + 20, true);
+    const nameLength = view.getUint16(cursor + 28, true);
+    const extraLength = view.getUint16(cursor + 30, true);
+    const commentLength = view.getUint16(cursor + 32, true);
+    const localOffset = view.getUint32(cursor + 42, true);
+    const name = decoder.decode(bytes.slice(cursor + 46, cursor + 46 + nameLength));
+    const dataStart = localOffset + 30 + view.getUint16(localOffset + 26, true) + view.getUint16(localOffset + 28, true);
+    const compressed = bytes.slice(dataStart, dataStart + compressedSize);
+    if (method === 0) entries[name] = decoder.decode(compressed);
+    else if (method === 8) {
+      const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate-raw' as CompressionFormat));
+      entries[name] = await new Response(stream).text();
+    }
+    cursor += 46 + nameLength + extraLength + commentLength;
+  }
+  return entries;
+}
+function parseOfficeXml(xml: string): Document {
+  const parsed = new DOMParser().parseFromString(xml, 'application/xml');
+  if (parsed.querySelector('parsererror')) throw new Error('This Office document contains invalid XML.');
+  return parsed;
 }
 
 export default function FileAnnotationViewer({
@@ -91,6 +131,8 @@ export default function FileAnnotationViewer({
   const scenesRef = useRef<Record<string, Scene>>({});
   const [pdfCanvases, setPdfCanvases] = useState<HTMLCanvasElement[]>([]);
   const [textContent, setTextContent] = useState('');
+  const [documentPages, setDocumentPages] = useState<string[]>([]);
+  const [tableRows, setTableRows] = useState<string[][]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState(false);
