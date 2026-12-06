@@ -226,6 +226,7 @@ export default function AiAssistantPage() {
   const [notice, setNotice] = useState('');
   const [rubric, setRubric] = useState<Rubric | null>(null);
   const [gradeResult, setGradeResult] = useState<GradeResult | null>(null);
+  const [gradeCompletedAt, setGradeCompletedAt] = useState('');
   const [reportAssignmentName, setReportAssignmentName] = useState('');
   const [chatInput, setChatInput] = useState('');
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
@@ -357,6 +358,7 @@ export default function AiAssistantPage() {
       setReportAssignmentName('');
       setRubric(null);
       setGradeResult(null);
+      setGradeCompletedAt('');
       setLibraryOpen(false);
       setNotice('File loaded. Generate a rubric to review it before grading.');
     } catch (e) {
@@ -383,6 +385,7 @@ export default function AiAssistantPage() {
       setAnnotationContext(await findLaptopFileAnnotations(file.name));
       setRubric(null);
       setGradeResult(null);
+      setGradeCompletedAt('');
       setNotice('File loaded. Generate a rubric to review it before grading.');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not read this file.');
@@ -419,7 +422,7 @@ export default function AiAssistantPage() {
       ? window.prompt('Name this assignment', reportAssignmentName || sourceName.replace(/\.[^.]+$/, '').trim())?.trim()
       : '';
     if (kind === 'grade' && !assignmentName) return;
-    const gradedAt = new Date().toISOString();
+    const gradedAt = gradeCompletedAt || new Date().toISOString();
     const report = kind === 'grade' ? {
       type: 'grade-report',
       assignmentName,
@@ -493,6 +496,7 @@ export default function AiAssistantPage() {
     try {
       const data = await apiRequest('grade', { content: contentWithAnnotations(), fileName: sourceName, rubric, profile: { age: user?.age ?? null, grade: user?.grade || 'Not provided' } });
       setGradeResult(data.result as GradeResult);
+      setGradeCompletedAt(new Date().toISOString());
       setNotice('Grading is complete. Review the feedback and targeted hints below.');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not grade this file.');
@@ -565,6 +569,7 @@ export default function AiAssistantPage() {
         setAnnotationContext(String(report.annotations || ''));
         setRubric(report.rubric as Rubric);
         setGradeResult(report.grade as GradeResult);
+        setGradeCompletedAt(String(report.gradedAt || ''));
         setNotice('Grade Report loaded from Files. No regrading is needed.');
       } catch (loadError) {
         if (active) setError(loadError instanceof Error ? loadError.message : 'Could not load this Grade Report.');
