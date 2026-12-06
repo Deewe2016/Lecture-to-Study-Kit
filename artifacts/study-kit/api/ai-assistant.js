@@ -139,7 +139,7 @@ export default async function handler(req, res) {
       const raw = await groq([
         { role: "system", content: "You are an educational assessment designer. Return only valid JSON. Be fair, constructive, and age-appropriate." },
         { role: "user", content: userContent(prompt, image) },
-      ], { json: true, max_tokens: 2600, ...(image ? { model: "meta-llama/llama-4-scout-17b-16e-instruct" } : {}) });
+      ], { json: true, max_tokens: 2600, ...(image ? { model: "qwen/qwen3.8-27b" } : {}) });
       const rubric = parseJson(raw);
       if (!Array.isArray(rubric.categories) || rubric.categories.length < 2) throw new Error("The rubric did not contain enough assessment categories. Please try again.");
       rubric.categories = rubric.categories.map((item) => ({
@@ -177,7 +177,7 @@ export default async function handler(req, res) {
       const raw = await groq([
         { role: "system", content: "You are a careful, constructive teacher. Assess only what is evidenced in the submission. Return valid JSON only." },
         { role: "user", content: userContent(prompt, image) },
-      ], { json: true, max_tokens: 3200, ...(image ? { model: "meta-llama/llama-4-scout-17b-16e-instruct" } : {}) });
+      ], { json: true, max_tokens: 3200, ...(image ? { model: "qwen/qwen3.8-27b" } : {}) });
       const result = parseJson(raw);
       result.categories = Array.isArray(result.categories) ? result.categories.map((item) => ({
         name: clean(item.name) || "Assessment category",
