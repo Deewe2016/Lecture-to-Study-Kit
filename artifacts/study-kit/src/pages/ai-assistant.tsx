@@ -293,7 +293,7 @@ async function extractFileText(file: File): Promise<string> {
 }
 
 async function imageDataUrl(file: File): Promise<string> {
-  if (file.size > 3 * 1024 * 1024) throw new Error('Please choose an image smaller than 5 MB.');
+  if (file.size > 3 * 1024 * 1024) throw new Error('Please choose an image smaller than 3 MB.');
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Could not read this image.'));
