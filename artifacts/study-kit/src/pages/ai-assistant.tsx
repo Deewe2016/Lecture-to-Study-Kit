@@ -433,7 +433,7 @@ export default function AiAssistantPage() {
     const payload = kind === 'rubric' ? rubric : report;
     const name = kind === 'rubric' ? sourceName.replace(/\.[^.]+$/, '') + ' - Rubric.json' : assignmentName + ' - Grade Report.json';
     const gradeType = kind === 'grade'
-      ? 'application/vnd.flexus.grade-report+json;score=' + encodeURIComponent(String(gradeResult!.score)) + ';grade=' + encodeURIComponent(gradeResult!.grade)
+      ? 'application/vnd.flexus.grade-report+json;score=' + encodeURIComponent(String(gradeResult!.score)) + ';grade=' + encodeURIComponent(gradeResult!.grade) + ';graded-at=' + encodeURIComponent(gradedAt)
       : 'application/json';
     const file = new File([JSON.stringify(payload, null, 2)], name, { type: gradeType });
     setSaving(kind);
