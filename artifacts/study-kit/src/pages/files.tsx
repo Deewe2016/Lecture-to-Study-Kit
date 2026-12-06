@@ -764,6 +764,15 @@ function formatBytes(bytes: number) {
 function formatDate(value: string) {
   return new Date(value).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
+function isGradeReport(file: Pick<FileRow, 'type'>) {
+  return file.type.toLowerCase().startsWith('application/vnd.flexus.grade-report+json');
+}
+function gradeReportMetadata(type: string) {
+  return Object.fromEntries(type.split(';').slice(1).map(part => {
+    const separator = part.indexOf('=');
+    return separator > 0 ? [part.slice(0, separator), decodeURIComponent(part.slice(separator + 1))] : [part, ''];
+  }));
+}
 function iconFor(type: string, name = '') {
   const t = type.toLowerCase();
   if (t.includes('pdf') || /\.pdf$/i.test(name)) return FileText;
@@ -1520,6 +1529,10 @@ export default function FilesPage() {
   };
 
   const openFile = async (file: FileRow, annotating = false) => {
+    if (isGradeReport(file)) {
+      window.location.assign('/ai-assistant?gradeReportId=' + encodeURIComponent(file.id));
+      return;
+    }
     try {
       const signed = await createSignedUrl(file);
       setModal({ file, url: signed, annotating });
@@ -2045,7 +2058,10 @@ export default function FilesPage() {
   );
 
   const fileCard = (file: FileRow) => {
-    const isPdf = file.type.toLowerCase().includes('pdf') || /\.pdf$/i.test(file.name);
+    const isReport = isGradeReport(file);
+    const reportMeta = isReport ? gradeReportMetadata(file.type) : {};
+    const reportDate = reportMeta['graded-at'] || file.created_at;
+    const isPdf = !isReport && (file.type.toLowerCase().includes('pdf') || /\\.pdf$/i.test(file.name));
     const Icon = iconFor(file.type, file.name);
     return (
       <div key={file.id} className="group relative rounded-xl border border-border bg-card p-4 hover:border-primary/40">
@@ -2068,10 +2084,14 @@ export default function FilesPage() {
               {file.name}
             </p>
           )}
-          <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
+          {isReport ? <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
+            <span className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 font-medium text-primary">Grade Report</span>
+            <span className="font-semibold text-foreground">{reportMeta.score ? reportMeta.score + '%' : 'Graded'}{reportMeta.grade ? ' · ' + reportMeta.grade : ''}</span>
+            <span>{formatDate(reportDate)}</span>
+          </div> : <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
             {formatBytes(Number(file.size))} · {formatDate(file.created_at)}
             {annotatedFileIds.has(file.id) && <span className="rounded-full border border-cyan-300/20 bg-cyan-300/10 px-1.5 py-0.5 font-medium text-cyan-200">Annotated</span>}
-          </p>
+          </p>}
         </div>
         <div className="mt-3 flex items-center justify-between gap-2">
           {file.owner_id === me?.id && (
