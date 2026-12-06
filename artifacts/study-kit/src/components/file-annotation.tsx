@@ -354,8 +354,10 @@ export default function FileAnnotationViewer({
 
   const pdf = isPdf(file);
   const image = isImage(file);
-  const textFile = isTextFile(file);
-  const pageCount = pdf ? pdfCanvases.length : 1;
+  const textFile = isTextFile(file) || fileExtension(file) === 'docx';
+  const slideFile = fileExtension(file) === 'pptx';
+  const tableFile = fileExtension(file) === 'xlsx' || fileExtension(file) === 'csv';
+  const pageCount = pdf ? pdfCanvases.length : slideFile ? documentPages.length : 1;
 
   const renderAnnotationLayer = (pageKey: string) => {
     const scene = pageScenes[pageKey] || emptyScene();
@@ -473,12 +475,19 @@ export default function FileAnnotationViewer({
           }
         }}
       >
-        {loading || (pdf && pdfCanvases.length === 0 && !error) || (textFile && textPageLoading) ? (
+        {loading || (pdf && pdfCanvases.length === 0 && !error) || ((textFile || slideFile || tableFile) && textPageLoading) ? (
           <div className="flex min-h-full items-center justify-center gap-2 text-sm text-white/60"><LoaderCircle size={18} className="animate-spin"/> Loading file and annotations…</div>
         ) : error && !loaded ? (
           <div className="mx-auto mt-10 max-w-xl rounded-xl border border-red-300/20 bg-red-950/40 p-5 text-sm text-red-100">{error}</div>
         ) : (
           <div className="file-annotation-pages">
+            {slideFile && documentPages.map((page, index) => {
+              const pageKey = String(index + 1);
+              return <section key={pageKey} className="file-annotation-page" onPointerEnter={() => { setActivePageKey(pageKey); activeApiRef.current = apisRef.current[pageKey] || null; }}>
+                <pre className="m-0 min-h-[360px] w-[min(900px,calc(100vw-120px))] whitespace-pre-wrap break-words p-8 font-mono text-sm text-black">{page}</pre>
+                {renderAnnotationLayer(pageKey)}
+              </section>;
+            })}
             {pdf && pdfCanvases.map((canvas, index) => {
               const pageKey = String(index + 1);
               return <section key={pageKey} className="file-annotation-page" onPointerEnter={() => { setActivePageKey(pageKey); activeApiRef.current = apisRef.current[pageKey] || null; }}>
@@ -488,10 +497,14 @@ export default function FileAnnotationViewer({
               </section>;
             })}
             {image && <section className="file-annotation-page" onPointerEnter={() => { setActivePageKey('1'); activeApiRef.current = apisRef.current['1'] || null; }}><img src={src} alt={file.name}/>{renderAnnotationLayer('1')}</section>}
+            {tableFile && <section className="file-annotation-page" onPointerEnter={() => { setActivePageKey('1'); activeApiRef.current = apisRef.current['1'] || null; }}>
+              <div className="max-h-[calc(100dvh-180px)] w-[min(1100px,calc(100vw-120px))] overflow-auto p-4 text-black"><table className="w-full border-collapse text-left text-xs"><tbody>{tableRows.map((row, rowIndex) => <tr key={rowIndex} className={rowIndex === 0 ? 'font-semibold' : ''}>{row.map((cell, cellIndex) => <td key={cellIndex} className="border border-zinc-300 px-3 py-2">{cell}</td>)}</tr>)}</tbody></table></div>
+              {renderAnnotationLayer('1')}
+            </section>}
             {textFile && <section className="file-annotation-page" onPointerEnter={() => { setActivePageKey('1'); activeApiRef.current = apisRef.current['1'] || null; }}><pre className="m-0 w-full whitespace-pre-wrap break-words p-8 font-mono text-sm text-black">{textContent}</pre>{renderAnnotationLayer('1')}</section>}
-            {!pdf && !image && !textFile && <section className="file-annotation-page" onPointerEnter={() => { setActivePageKey('1'); activeApiRef.current = apisRef.current['1'] || null; }}>
+            {!pdf && !image && !textFile && !slideFile && !tableFile && <section className="file-annotation-page" onPointerEnter={() => { setActivePageKey('1'); activeApiRef.current = apisRef.current['1'] || null; }}>
               <div className="flex min-h-[360px] w-[min(900px,calc(100vw-120px))] items-center justify-center bg-white p-8 text-center text-sm text-zinc-700">
-                <div><p className="font-semibold">{file.name}</p><p className="mt-2">This file type cannot be previewed in Flexus yet. You can still add notes on this canvas.</p></div>
+                <div><p className="font-semibold">{file.name}</p><p className="mt-2">Preview not available for this file type</p></div>
               </div>
               {renderAnnotationLayer('1')}
             </section>}
