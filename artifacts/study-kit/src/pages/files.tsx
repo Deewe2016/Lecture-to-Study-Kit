@@ -1530,7 +1530,7 @@ export default function FilesPage() {
 
   const openFile = async (file: FileRow, annotating = false) => {
     if (isGradeReport(file)) {
-      window.location.assign('/ai-assistant?gradeReportId=' + encodeURIComponent(file.id));
+      window.location.assign('/assistant?gradeReportId=' + encodeURIComponent(file.id));
       return;
     }
     try {
