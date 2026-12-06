@@ -108,7 +108,7 @@
 /* Clean TipTap document editor */
 .document-editor-page {
   min-height: 100dvh;
-  background: #52525b;
+  background: var(--bg-primary);
   color: #18181b;
 }
 
@@ -118,17 +118,17 @@
   gap: 12px;
   min-height: 56px;
   padding: 8px 16px;
-  background: #18181b;
-  color: #fff;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
   box-sizing: border-box;
 }
 
 .document-editor-button,
 .document-editor-toolbar-button {
-  border: 1px solid #d4d4d8;
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background: #fff;
-  color: #18181b;
+  background: var(--bg-card);
+  color: var(--text-primary);
   cursor: pointer;
   font: inherit;
 }
@@ -143,11 +143,11 @@
   min-width: 0;
   max-width: 640px;
   height: 34px;
-  border: 1px solid #3f3f46;
+  border: 1px solid var(--border);
   border-radius: 6px;
   padding: 0 10px;
-  background: #27272a;
-  color: #fff;
+  background: var(--bg-card);
+  color: var(--text-primary);
   font: 500 14px/1.2 Arial, sans-serif;
   outline: none;
 }
@@ -155,7 +155,7 @@
 .document-editor-status {
   margin-left: auto;
   font-size: 12px;
-  color: #a1a1aa;
+  color: var(--text-secondary);
 }
 
 .document-editor-toolbar {
@@ -164,8 +164,8 @@
   gap: 6px;
   min-height: 48px;
   padding: 7px 12px;
-  border-bottom: 1px solid #d4d4d8;
-  background: #fff;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-secondary);
   box-sizing: border-box;
 }
 
@@ -179,7 +179,8 @@
 }
 
 .document-editor-toolbar-button[aria-pressed="true"] {
-  background: #e4e4e7;
+  background: var(--accent-subtle);
+  color: var(--accent);
 }
 
 .document-editor-workspace {
@@ -222,8 +223,8 @@
   place-items: center;
   padding: 24px;
   box-sizing: border-box;
-  background: #18181b;
-  color: #fff;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
   text-align: center;
 }
 
@@ -249,10 +250,10 @@
 .document-editor-select,
 .document-editor-font-size {
   height: 32px;
-  border: 1px solid #d4d4d8;
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background: #fff;
-  color: #18181b;
+  background: var(--bg-card);
+  color: var(--text-primary);
   font: 13px Arial, sans-serif;
   box-sizing: border-box;
 }
@@ -261,7 +262,7 @@
 .document-editor-separator {
   width: 1px;
   height: 24px;
-  background: #d4d4d8;
+  background: var(--border);
   margin: 0 2px;
 }
 .document-editor-color-control {
@@ -271,10 +272,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid #d4d4d8;
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background: #fff;
-  color: #18181b;
+  background: var(--bg-card);
+  color: var(--text-primary);
   cursor: pointer;
   box-sizing: border-box;
   font: 700 14px Arial, sans-serif;
@@ -292,7 +293,7 @@
 .document-editor-select:hover,
 .document-editor-font-size:hover,
 .document-editor-color-control:hover {
-  background: #f4f4f5;
+  background: var(--bg-hover);
 }
 .document-word-count-overlay {
   position: fixed;
@@ -306,8 +307,9 @@
   width: 380px;
   max-width: calc(100vw - 32px);
   border-radius: 10px;
-  background: #fff;
-  color: #18181b;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
   box-shadow: 0 20px 60px rgba(0, 0, 0, .35);
   padding: 24px;
   box-sizing: border-box;
@@ -331,16 +333,16 @@
   margin-top: 22px;
 }
 .document-word-count-actions button {
-  border: 1px solid #d4d4d8;
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background: #fff;
-  color: #18181b;
+  background: var(--bg-card);
+  color: var(--text-primary);
   padding: 7px 14px;
   cursor: pointer;
 }
 .document-word-count-actions button:last-child {
-  background: #18181b;
-  color: #fff;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
   border-color: #18181b;
 }
 .document-editor-paper .ProseMirror .document-font-arial { font-family: Arial, sans-serif; }
@@ -379,7 +381,7 @@
 /* Exact paginated TipTap document surface */
 .document-editor-page,
 .document-editor-workspace {
-  background: #52525b;
+  background: var(--bg-primary);
 }
 
 .document-editor-pages {
@@ -436,11 +438,11 @@
 }
 
 .document-editor-text-color-icon {
-  color: #18181b;
+  color: var(--text-primary);
   font: 700 15px/1 Arial, sans-serif;
   text-decoration-line: underline;
   text-decoration-thickness: 3px;
-  text-decoration-color: #2563eb;
+  text-decoration-color: var(--accent);
   text-underline-offset: 3px;
 }
 
