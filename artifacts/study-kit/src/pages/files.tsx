@@ -861,13 +861,15 @@ function PdfPreview({ src, name, onRefreshSignedUrl }: { src: string; name: stri
   );
 }
 
-function FileViewer({ file, src, onClose, annotated, startAnnotating, onAnnotationSaved, onRefreshSignedUrl }: { file: FileRow; src: string; onClose: () => void; annotated: boolean; startAnnotating: boolean; onAnnotationSaved: (fileId: string) => void; onRefreshSignedUrl: () => Promise<string> }) {
-  const [zoom, setZoom] = useState(1);
-  const [annotating, setAnnotating] = useState(startAnnotating);
-  if (annotating) return <FileAnnotationViewer file={file} src={src} onBack={() => setAnnotating(false)} onSaved={onAnnotationSaved} />;
-  const isPdf = file.type.includes('pdf') || /\.pdf$/i.test(file.name);
+function FileViewer({ file, src, onClose, onAnnotationSaved, onRefreshSignedUrl }: { file: FileRow; src: string; onClose: () => void; onAnnotationSaved: (fileId: string) => void; onRefreshSignedUrl: () => Promise<string> }) {
+  const isPdf = file.type.includes('pdf') || /\\.pdf$/i.test(file.name);
   const isImage = file.type.startsWith('image/');
+  const isText = file.type.startsWith('text/') || /\\.(txt|md|csv|log)$/i.test(file.name);
   const isVideo = file.type.startsWith('video/');
+
+  if (isPdf || isImage || isText) {
+    return <FileAnnotationViewer file={file} src={src} onBack={onClose} onSaved={onAnnotationSaved} />;
+  }
 
   return (
     <div className="fixed inset-0 z-[9999] flex h-[100dvh] w-[100vw] flex-col bg-background text-foreground">
@@ -876,23 +878,10 @@ function FileViewer({ file, src, onClose, annotated, startAnnotating, onAnnotati
           <p className="truncate text-sm font-medium">{file.name}</p>
           <p className="text-[10px] text-muted-foreground">{formatBytes(Number(file.size))}</p>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {annotated && <span className="hidden rounded-full border border-cyan-300/20 bg-cyan-300/10 px-2 py-1 text-[10px] font-medium text-cyan-200 sm:inline-flex">Annotated</span>}
-          <button type="button" onClick={() => setAnnotating(true)} className="inline-flex items-center gap-1.5 rounded-md border border-primary/30 px-2.5 py-1.5 text-xs font-semibold text-primary hover:bg-primary/10"><Pencil size={14}/> Annotate</button>
-          <button onClick={onClose} className="rounded-lg p-2.5 hover:bg-secondary" aria-label="Close full screen viewer"><X size={20}/></button>
-        </div>
+        <button onClick={onClose} className="rounded-lg p-2.5 hover:bg-secondary" aria-label="Close full screen viewer"><X size={20}/></button>
       </div>
       <div className="min-h-0 flex-1">
-        {isPdf ? <PdfPreview src={src} name={file.name} onRefreshSignedUrl={onRefreshSignedUrl} /> : isImage ? (
-          <div className="relative flex h-full items-center justify-center overflow-auto bg-zinc-950 p-6">
-            <div className="absolute right-5 top-5 z-10 flex items-center gap-1 rounded-lg border border-white/10 bg-black/60 p-1">
-              <button onClick={() => setZoom((z) => Math.max(0.25, z - 0.2))} className="rounded-md p-2 text-white hover:bg-white/10" aria-label="Zoom out"><ZoomOut size={17}/></button>
-              <span className="w-12 text-center text-xs text-white">{Math.round(zoom * 100)}%</span>
-              <button onClick={() => setZoom((z) => Math.min(5, z + 0.2))} className="rounded-md p-2 text-white hover:bg-white/10" aria-label="Zoom in"><ZoomIn size={17}/></button>
-            </div>
-            <img src={src} alt={file.name} className="max-h-full max-w-full object-contain" style={{ transform: `scale(${zoom})` }} />
-          </div>
-        ) : isVideo ? (
+        {isVideo ? (
           <div className="flex h-full items-center justify-center bg-black p-5">
             <video src={src} controls playsInline className="max-h-full max-w-full" />
           </div>
@@ -2174,7 +2163,7 @@ export default function FilesPage() {
         </div>
       </div>
 
-      {modal?.url && <FileViewer file={modal.file} src={modal.url} onClose={() => setModal(null)} annotated={annotatedFileIds.has(modal.file.id)} startAnnotating={Boolean(modal.annotating)} onAnnotationSaved={(fileId) => setAnnotatedFileIds(previous => new Set(previous).add(fileId))} onRefreshSignedUrl={() => refreshSignedUrl(modal.file)} />}
+      {modal?.url && <FileViewer file={modal.file} src={modal.url} onClose={() => setModal(null)} onAnnotationSaved={(fileId) => setAnnotatedFileIds(previous => new Set(previous).add(fileId))} onRefreshSignedUrl={() => refreshSignedUrl(modal.file)} />}
 
       <aside
         aria-hidden={!generatedPanel}
