@@ -587,7 +587,7 @@ export default function FileAnnotationViewer({
                             {criteria.map((criterion, criterionIndex) => {
                               const text = rubricCriterionText(criterion);
                               if (!text) return null;
-                              const criterionPoints = typeof criterion === 'object' ? criterion.points : undefined;
+                              const criterionPoints = criterion && typeof criterion === 'object' ? criterion.points : undefined;
                               return <li key={criterionIndex}>{text}{criterionPoints !== undefined && <span className="ml-2 text-xs font-medium text-muted-foreground">({criterionPoints} pts)</span>}</li>;
                             })}
                           </ul>
