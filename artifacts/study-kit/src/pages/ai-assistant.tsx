@@ -188,11 +188,118 @@ async function extractDocxText(file: File): Promise<string> {
   ).join('\n').trim();
 }
 
+async function readZipEntries(file: File): Promise<Record<string, string>> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const view = new DataView(bytes.buffer);
+  const decoder = new TextDecoder();
+  let end = -1;
+  for (let offset = Math.max(0, bytes.length - 65557); offset <= bytes.length - 22; offset += 1) {
+    if (view.getUint32(offset, true) === 0x06054b50) end = offset;
+  }
+  if (end < 0) throw new Error('This Office document could not be opened.');
+  let cursor = view.getUint32(end + 16, true);
+  const count = view.getUint16(end + 10, true);
+  const entries: Record<string, string> = {};
+  for (let index = 0; index < count; index += 1) {
+    if (cursor + 46 > bytes.length || view.getUint32(cursor, true) !== 0x02014b50) break;
+    const method = view.getUint16(cursor + 10, true);
+    const compressedSize = view.getUint32(cursor + 20, true);
+    const nameLength = view.getUint16(cursor + 28, true);
+    const extraLength = view.getUint16(cursor + 30, true);
+    const commentLength = view.getUint16(cursor + 32, true);
+    const localOffset = view.getUint32(cursor + 42, true);
+    const name = decoder.decode(bytes.slice(cursor + 46, cursor + 46 + nameLength));
+    const localNameLength = view.getUint16(localOffset + 26, true);
+    const localExtraLength = view.getUint16(localOffset + 28, true);
+    const dataStart = localOffset + 30 + localNameLength + localExtraLength;
+    const compressed = bytes.slice(dataStart, dataStart + compressedSize);
+    if (method === 0) entries[name] = decoder.decode(compressed);
+    else if (method === 8) {
+      const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate-raw' as CompressionFormat));
+      entries[name] = await new Response(stream).text();
+    }
+    cursor += 46 + nameLength + extraLength + commentLength;
+  }
+  return entries;
+}
+
+function xmlDocument(xml: string): Document {
+  const parsed = new DOMParser().parseFromString(xml, 'application/xml');
+  if (parsed.querySelector('parsererror')) throw new Error('This Office document contains invalid XML.');
+  return parsed;
+}
+
+async function extractPptxText(file: File): Promise<string> {
+  const entries = await readZipEntries(file);
+  const slides = Object.keys(entries).filter(name => /^ppt\/slides\/slide\d+\.xml$/i.test(name))
+    .sort((a, b) => Number(a.match(/slide(\d+)/i)?.[1]) - Number(b.match(/slide(\d+)/i)?.[1]));
+  if (!slides.length) throw new Error('No readable slides were found in this PowerPoint file.');
+  return slides.map((name, index) => {
+    const parsed = xmlDocument(entries[name]);
+    const lines = Array.from(parsed.getElementsByTagName('a:p')).map(paragraph =>
+      Array.from(paragraph.getElementsByTagName('a:t')).map(node => node.textContent || '').join('')
+    ).filter(Boolean);
+    return 'Slide ' + (index + 1) + '\n' + lines.join('\n');
+  }).join('\n\n');
+}
+
+async function extractXlsxText(file: File): Promise<string> {
+  const entries = await readZipEntries(file);
+  const shared = entries['xl/sharedStrings.xml']
+    ? Array.from(xmlDocument(entries['xl/sharedStrings.xml']).getElementsByTagName('si')).map(item =>
+      Array.from(item.getElementsByTagName('t')).map(node => node.textContent || '').join('')
+    ) : [];
+  const sheetNames = Object.keys(entries).filter(name => /^xl\/worksheets\/sheet\d+\.xml$/i.test(name))
+    .sort((a, b) => Number(a.match(/sheet(\d+)/i)?.[1]) - Number(b.match(/sheet(\d+)/i)?.[1]));
+  if (!sheetNames.length) throw new Error('No readable worksheets were found in this Excel file.');
+  return sheetNames.map((name, sheetIndex) => {
+    const parsed = xmlDocument(entries[name]);
+    const rows = Array.from(parsed.getElementsByTagName('row')).map(row =>
+      Array.from(row.getElementsByTagName('c')).map(cell => {
+        const value = cell.getElementsByTagName('v')[0]?.textContent || '';
+        return cell.getAttribute('t') === 's' ? (shared[Number(value)] || '') : value;
+      }).join(' | ')
+    );
+    return 'Worksheet ' + (sheetIndex + 1) + '\n' + rows.join('\n');
+  }).join('\n\n');
+}
+
+function extractCsvText(text: string): string {
+  return text.split(/\r?\n/).filter(line => line.length).map(line => {
+    const cells: string[] = [];
+    let value = '', quoted = false;
+    for (let index = 0; index < line.length; index += 1) {
+      const char = line[index];
+      if (char === '"' && line[index + 1] === '"' && quoted) { value += '"'; index += 1; }
+      else if (char === '"') quoted = !quoted;
+      else if (char === ',' && !quoted) { cells.push(value.trim()); value = ''; }
+      else value += char;
+    }
+    cells.push(value.trim());
+    return cells.join(' | ');
+  }).join('\n');
+}
+
 async function extractFileText(file: File): Promise<string> {
-  if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) return extractPdfText(file);
-  if (/\.docx$/i.test(file.name) || file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') return extractDocxText(file);
-  if (file.type.startsWith('text/') || /\.(txt|md|csv|html|rtf)$/i.test(file.name)) return file.text();
-  throw new Error('Supported uploads are PDF, Word documents (.docx), and text files. Flexus documents are also supported.');
+  const name = file.name.toLowerCase();
+  if (file.type === 'application/pdf' || name.endsWith('.pdf')) return extractPdfText(file);
+  if (name.endsWith('.docx')) return extractDocxText(file);
+  if (name.endsWith('.pptx')) return extractPptxText(file);
+  if (name.endsWith('.xlsx')) return extractXlsxText(file);
+  if (name.endsWith('.csv')) return extractCsvText(await file.text());
+  if (name.endsWith('.json')) return JSON.stringify(JSON.parse(await file.text()), null, 2);
+  if (/\.(txt|md)$/i.test(name) || file.type.startsWith('text/')) return file.text();
+  throw new Error('Supported uploads are PDF, DOCX, PPTX, XLSX, TXT, MD, JSON, CSV, PNG, JPG, and JPEG. MP4 files are preview-only.');
+}
+
+async function imageDataUrl(file: File): Promise<string> {
+  if (file.size > 5 * 1024 * 1024) throw new Error('Please choose an image smaller than 5 MB.');
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Could not read this image.'));
+    reader.onerror = () => reject(new Error('Could not read this image.'));
+    reader.readAsDataURL(file);
+  });
 }
 
 export default function AiAssistantPage() {
@@ -215,6 +322,7 @@ export default function AiAssistantPage() {
     }
   };
   const [sourceText, setSourceText] = useState('');
+  const [sourceImageDataUrl, setSourceImageDataUrl] = useState('');
   const [sourceName, setSourceName] = useState('');
   const [annotationContext, setAnnotationContext] = useState('');
   const [libraryOpen, setLibraryOpen] = useState(false);
@@ -267,7 +375,7 @@ export default function AiAssistantPage() {
     const download = await fetch(signedUrl);
     if (!download.ok) throw new Error('Could not download the selected file.');
     const blob = await download.blob();
-    return extractFileText(new File([blob], file.name, { type: file.type || blob.type }));
+    return new File([blob], file.name, { type: file.type || blob.type });
   };
 
   const fetchAnnotationContext = async (fileId: string): Promise<string> => {
@@ -349,11 +457,14 @@ export default function AiAssistantPage() {
     setNotice('');
     setAnnotationContext('');
     try {
-      const text = item.document ? flattenDocument(item.document.content) : await readExistingFile(item.file!);
+      const selectedFile = item.document ? null : await readExistingFile(item.file!);
+      const image = selectedFile && /\\.(png|jpe?g)$/i.test(selectedFile.name) ? await imageDataUrl(selectedFile) : '';
+      const text = item.document ? flattenDocument(item.document.content) : image ? '[Image attachment: ' + item.name + ']' : await extractFileText(selectedFile!);
       const annotations = item.file ? await fetchAnnotationContext(item.file.id) : '';
       setAnnotationContext(annotations);
-      if (!text.trim()) throw new Error('This file does not contain readable text.');
+      if (!text.trim() && !image) throw new Error('This file does not contain readable text.');
       setSourceText(text.slice(0, 24000));
+      setSourceImageDataUrl(image);
       setSourceName(item.name);
       setReportAssignmentName('');
       setRubric(null);
@@ -377,9 +488,12 @@ export default function AiAssistantPage() {
     setNotice('');
     setAnnotationContext('');
     try {
-      const text = await extractFileText(file);
-      if (!text.trim()) throw new Error('No readable text was found in this file.');
+      if (/\\.mp4$/i.test(file.name) || file.type.startsWith('video/')) throw new Error('MP4 files can be previewed in Files, but cannot be uploaded for grading.');
+      const image = /\\.(png|jpe?g)$/i.test(file.name) || file.type.startsWith('image/') ? await imageDataUrl(file) : '';
+      const text = image ? '[Image attachment: ' + file.name + ']' : await extractFileText(file);
+      if (!text.trim() && !image) throw new Error('No readable text was found in this file.');
       setSourceText(text.slice(0, 24000));
+      setSourceImageDataUrl(image);
       setSourceName(file.name);
       setReportAssignmentName('');
       setAnnotationContext(await findLaptopFileAnnotations(file.name));
@@ -395,14 +509,15 @@ export default function AiAssistantPage() {
   };
 
   const generateRubric = async () => {
-    if (!sourceText.trim() || !user) return;
+    if ((!sourceText.trim() && !sourceImageDataUrl) || !user) return;
     setBusy(true);
     setError('');
     setNotice('');
     setGradeResult(null);
     try {
       const data = await apiRequest('rubric', {
-        content: contentWithAnnotations(),
+        content: sourceImageDataUrl ? '[Image attachment: ' + sourceName + ']' : contentWithAnnotations(),
+        ...(sourceImageDataUrl ? { imageDataUrl: sourceImageDataUrl } : {}),
         fileName: sourceName,
         profile: { age: user.age ?? null, grade: user.grade || 'Not provided' },
       });
@@ -489,12 +604,12 @@ export default function AiAssistantPage() {
   };
 
   const gradeThis = async () => {
-    if (!rubric || !sourceText.trim()) return;
+    if (!rubric || (!sourceText.trim() && !sourceImageDataUrl)) return;
     setBusy(true);
     setError('');
     setNotice('');
     try {
-      const data = await apiRequest('grade', { content: contentWithAnnotations(), fileName: sourceName, rubric, profile: { age: user?.age ?? null, grade: user?.grade || 'Not provided' } });
+      const data = await apiRequest('grade', { content: sourceImageDataUrl ? '[Image attachment: ' + sourceName + ']' : contentWithAnnotations(), ...(sourceImageDataUrl ? { imageDataUrl: sourceImageDataUrl } : {}), fileName: sourceName, rubric, profile: { age: user?.age ?? null, grade: user?.grade || 'Not provided' } });
       setGradeResult(data.result as GradeResult);
       setGradeCompletedAt(new Date().toISOString());
       setNotice('Grading is complete. Review the feedback and targeted hints below.');
@@ -614,13 +729,13 @@ export default function AiAssistantPage() {
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" onClick={() => fileInputRef.current?.click()} disabled={busy} className="focus-ring inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-50"><Upload size={16} /> Upload from computer</button>
             <button type="button" onClick={() => void loadLibrary()} disabled={busy || loadingLibrary} className="focus-ring inline-flex h-10 items-center gap-2 rounded-lg border border-border bg-card px-4 text-sm font-medium hover:bg-secondary disabled:opacity-50">{loadingLibrary ? <Loader2 className="animate-spin" size={16} /> : <FolderOpen size={16} />} Choose from Files</button>
-            <input ref={fileInputRef} type="file" accept=".pdf,.docx,.txt,.md,.csv,.html,.rtf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/*" className="hidden" onChange={chooseUpload} />
+            <input ref={fileInputRef} type="file" accept=".pdf,.docx,.pptx,.xlsx,.txt,.md,.json,.csv,.png,.jpg,.jpeg" className="hidden" onChange={chooseUpload} />
           </div>
-          <p className="mt-3 text-xs text-muted-foreground">Supported: PDF, Word (.docx), and text files, plus documents already saved in Flexus Files.</p>
-          {sourceName && <div className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2.5"><div className="flex min-w-0 items-center gap-2 text-sm"><FileText size={16} className="shrink-0 text-muted-foreground" /><span className="truncate">{sourceName}</span><span className="shrink-0 text-xs text-muted-foreground">{sourceText.length.toLocaleString()} characters</span></div><button type="button" aria-label="Remove selected file" onClick={() => { setSourceText(''); setSourceName(''); setAnnotationContext(''); setRubric(null); setGradeResult(null); }} className="rounded p-1 text-muted-foreground hover:bg-secondary hover:text-foreground"><X size={16} /></button></div>}
+          <p className="mt-3 text-xs text-muted-foreground">Supported: PDF, DOCX, PPTX, XLSX, TXT, MD, JSON, CSV, PNG, JPG, and JPEG. MP4 is preview-only.</p>
+          {sourceName && <div className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2.5"><div className="flex min-w-0 items-center gap-2 text-sm"><FileText size={16} className="shrink-0 text-muted-foreground" /><span className="truncate">{sourceName}</span><span className="shrink-0 text-xs text-muted-foreground">{sourceText.length.toLocaleString()} characters</span></div><button type="button" aria-label="Remove selected file" onClick={() => { setSourceText(''); setSourceImageDataUrl(''); setSourceName(''); setAnnotationContext(''); setRubric(null); setGradeResult(null); }} className="rounded p-1 text-muted-foreground hover:bg-secondary hover:text-foreground"><X size={16} /></button></div>}
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          <button type="button" onClick={() => void generateRubric()} disabled={!sourceText.trim() || busy} className="focus-ring h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">{busy ? 'Working…' : 'Generate Rubric'}</button>
+          <button type="button" onClick={() => void generateRubric()} disabled={(!sourceText.trim() && !sourceImageDataUrl) || busy} className="focus-ring h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">{busy ? 'Working…' : 'Generate Rubric'}</button>
           {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
         </div>
         {error && <p role="alert" className="mt-3 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
