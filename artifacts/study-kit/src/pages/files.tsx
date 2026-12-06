@@ -861,7 +861,7 @@ function PdfPreview({ src, name, onRefreshSignedUrl }: { src: string; name: stri
   );
 }
 
-function FileViewer({ file, src, onClose, onAnnotationSaved, onRefreshSignedUrl }: { file: FileRow; src: string; onClose: () => void; onAnnotationSaved: (fileId: string) => void; onRefreshSignedUrl: () => Promise<string> }) {
+function FileViewer({ file, src, onClose, onAnnotationSaved }: { file: FileRow; src: string; onClose: () => void; onAnnotationSaved: (fileId: string) => void }) {
   const isPdf = file.type.includes('pdf') || /\\.pdf$/i.test(file.name);
   const isImage = file.type.startsWith('image/');
   const isText = file.type.startsWith('text/') || /\\.(txt|md|csv|log)$/i.test(file.name);
@@ -2163,7 +2163,7 @@ export default function FilesPage() {
         </div>
       </div>
 
-      {modal?.url && <FileViewer file={modal.file} src={modal.url} onClose={() => setModal(null)} onAnnotationSaved={(fileId) => setAnnotatedFileIds(previous => new Set(previous).add(fileId))} onRefreshSignedUrl={() => refreshSignedUrl(modal.file)} />}
+      {modal?.url && <FileViewer file={modal.file} src={modal.url} onClose={() => setModal(null)} onAnnotationSaved={(fileId) => setAnnotatedFileIds(previous => new Set(previous).add(fileId))} />}
 
       <aside
         aria-hidden={!generatedPanel}
