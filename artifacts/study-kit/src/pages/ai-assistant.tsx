@@ -1,8 +1,8 @@
-import { FormEvent, useRef, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { Link } from 'wouter';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { FileText, FolderOpen, Loader2, MessageSquare, Save, Send, Upload, X } from 'lucide-react';
+import { FileText, FolderOpen, Loader2, Maximize2, Minimize2, MessageSquare, Save, Send, Upload, X } from 'lucide-react';
 import { authenticatedFetch, getAccessToken, getStoredUser } from '@/lib/auth';
 
 type FileRow = { id: string; name: string; storage_path: string; size: number; type: string; created_at: string };
@@ -17,6 +17,53 @@ type ChatMessage = { role: 'user' | 'assistant'; content: string };
 const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL || '').replace(/\/$/, '');
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
+
+function toPlainText(value: string): string {
+  let text = value
+    .replace(/```[a-zA-Z0-9_-]*\s*([\s\S]*?)```/g, '$1')
+    .replace(/\\\[|\\\]|\\\(|\\\)/g, '')
+    .replace(/\\begin\{[^}]+\}|\\end\{[^}]+\}/g, '')
+    .replace(/\\(?:displaystyle|textstyle|left|right|,|;|!|quad|qquad)\b?/g, ' ')
+    .replace(/\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, '$1/$2')
+    .replace(/\\sqrt\s*\{([^{}]*)\}/g, '√($1)')
+    .replace(/\\text\s*\{([^{}]*)\}/g, '$1')
+    .replace(/\\([a-zA-Z]+)/g, (match, command: string) => {
+      const symbols: Record<string, string> = {
+        alpha: 'alpha', beta: 'beta', gamma: 'gamma', delta: 'delta', theta: 'theta',
+        lambda: 'lambda', mu: 'mu', pi: 'pi', sigma: 'sigma', omega: 'omega',
+        times: '×', cdot: '·', div: '÷', pm: '±', le: '≤', leq: '≤',
+        ge: '≥', geq: '≥', neq: '≠', approx: '≈', infty: 'infinity',
+        sum: 'sum', prod: 'product', int: 'integral'
+      };
+      return symbols[command] || command;
+    })
+    .replace(/\\([{}%$#&_])/g, '$1')
+    .replace(/\\/g, '')
+    .replace(/\$\$?([\s\S]*?)\$\$?/g, '$1')
+    .replace(/!?\[([^\]]+)\]\((?:[^()]|\([^()]*\))*\)/g, '$1')
+    .replace(/<((?:https?:\/\/)[^>]+)>/g, '$1')
+    .replace(/^\s{0,3}#{1,6}\s*/gm, '')
+    .replace(/^\s*[-*+]\s+/gm, '')
+    .replace(/^\s*\d+[.)]\s+/gm, '')
+    .replace(/^\s*>\s?/gm, '')
+    .replace(/^\s*\|\s*/gm, '')
+    .replace(/\s*\|\s*/g, ' ')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/(?<!\*)\*([^*]+)\*(?!\*)/g, '$1')
+    .replace(/(?<!_)_([^_]+)_(?!_)/g, '$1')
+    .replace(/`([^\`]+)`/g, '$1')
+    .replace(/~~([^~]+)~~/g, '$1')
+    .replace(/\\?\^\{([^{}]+)\}/g, '^$1')
+    .replace(/\\?_\{([^{}]+)\}/g, '_$1')
+    .replace(/\\?\^/g, '^')
+    .replace(/\\?_/g, '_')
+    .replace(/[{}]/g, '')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n[ \t]+/g, '\n')
+    .replace(/\n{3,}/g, '\n\n');
+  return text.trim();
+}
 
 function flattenDocument(value: unknown): string {
   if (typeof value === 'string') return value;
@@ -97,6 +144,22 @@ async function extractFileText(file: File): Promise<string> {
 export default function AiAssistantPage() {
   const user = getStoredUser();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const assistantPageRef = useRef<HTMLElement>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    const syncFullscreen = () => setIsFullscreen(document.fullscreenElement === assistantPageRef.current);
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    return () => document.removeEventListener('fullscreenchange', syncFullscreen);
+  }, []);
+
+  const toggleFullscreen = async () => {
+    if (document.fullscreenElement === assistantPageRef.current) {
+      await document.exitFullscreen();
+    } else if (assistantPageRef.current?.requestFullscreen) {
+      await assistantPageRef.current.requestFullscreen();
+    }
+  };
   const [sourceText, setSourceText] = useState('');
   const [sourceName, setSourceName] = useState('');
   const [libraryOpen, setLibraryOpen] = useState(false);
@@ -320,7 +383,7 @@ export default function AiAssistantPage() {
         messages: history.slice(-12),
         profile: { age: user?.age ?? null, grade: user?.grade || 'Not provided' },
       });
-      setChatMessages(current => [...current, { role: 'assistant', content: String(data.answer || 'I can only help with study-related questions.') }]);
+      setChatMessages(current => [...current, { role: 'assistant', content: toPlainText(String(data.answer || 'I can only help with study-related questions.')) }]);
     } catch (e) {
       console.error('Ask AI request failed:', e, {
         endpoint: '/api/ai-assistant',
@@ -331,18 +394,23 @@ export default function AiAssistantPage() {
         },
       });
       const errorMessage = e instanceof Error ? e.message : String(e);
-      setChatMessages(current => [...current, { role: 'assistant', content: `Ask AI error: ${errorMessage || 'Unknown error. Check the browser console for details.'}` }]);
+      setChatMessages(current => [...current, { role: 'assistant', content: toPlainText(`Ask AI error: ${errorMessage || 'Unknown error. Check the browser console for details.'}`) }]);
     } finally {
       setChatBusy(false);
     }
   };
 
   return (
-    <main className="workspace-main mx-auto w-full max-w-5xl space-y-6 px-5 py-8 md:px-8">
-      <header>
-        <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">Flexus workspace</p>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight">AI Assistant</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Review assignments, build a rubric, and get study support calibrated to your level.</p>
+    <main ref={assistantPageRef} className={`workspace-main mx-auto w-full space-y-6 px-5 py-8 md:px-8 ${isFullscreen ? 'fixed inset-0 z-[100] h-dvh max-w-none overflow-y-auto bg-background' : 'max-w-5xl'}`}>
+      <header className="flex items-start justify-between gap-4">
+        <div>
+          <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">Flexus workspace</p>
+          <h1 className="mt-2 text-2xl font-semibold tracking-tight">AI Assistant</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Review assignments, build a rubric, and get study support calibrated to your level.</p>
+        </div>
+        <button type="button" onClick={() => void toggleFullscreen()} aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'} title={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'} className="focus-ring inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-foreground hover:bg-secondary">
+          {isFullscreen ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
+        </button>
       </header>
 
       {(!user?.age || !user?.grade) && (
@@ -413,9 +481,12 @@ export default function AiAssistantPage() {
 
       <section className="flex min-h-[420px] flex-col rounded-xl border border-border bg-card p-5 shadow-sm sm:p-6">
         <div className="flex items-center gap-3 border-b border-border pb-4"><div className="flex h-9 w-9 items-center justify-center rounded-lg bg-secondary"><MessageSquare size={18} /></div><div><h2 className="text-lg font-semibold">Ask AI</h2><p className="mt-0.5 text-xs text-muted-foreground">Study-related explanations, writing guidance, practice, and study strategies.</p></div></div>
-        <div className="flex-1 space-y-3 overflow-y-auto py-4">
-          {chatMessages.length === 0 && <div className="rounded-lg bg-secondary/40 p-4 text-sm text-muted-foreground">Ask about a concept, get feedback on an essay plan, create practice questions, or build a study strategy.</div>}
-          {chatMessages.map((message, index) => <div key={index} className={message.role === 'user' ? 'ml-8 rounded-lg bg-primary px-4 py-3 text-sm text-primary-foreground' : 'mr-8 rounded-lg bg-secondary/60 px-4 py-3 text-sm'}><p className="whitespace-pre-wrap">{message.content}</p></div>)}
+        <div className="flex-1 space-y-6 overflow-y-auto py-5">
+          {chatMessages.length === 0 && <p className="text-sm text-muted-foreground">Ask about a concept, get feedback on an essay plan, create practice questions, or build a study strategy.</p>}
+          {chatMessages.map((message, index) => <article key={index} className="space-y-1">
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{message.role === 'user' ? 'You' : 'Flexus'}</p>
+            <p className="whitespace-pre-wrap text-sm leading-7 text-foreground">{toPlainText(message.content)}</p>
+          </article>)}
           {chatBusy && <p className="text-sm text-muted-foreground">Thinking…</p>}
         </div>
         <form onSubmit={sendChat} className="mt-2 flex items-end gap-2 border-t border-border pt-4">
