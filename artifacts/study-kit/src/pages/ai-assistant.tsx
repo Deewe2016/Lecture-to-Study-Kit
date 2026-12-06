@@ -345,6 +345,7 @@ export default function AiAssistantPage() {
     setBusy(true);
     setError('');
     setNotice('');
+    setAnnotationContext('');
     try {
       const text = item.document ? flattenDocument(item.document.content) : await readExistingFile(item.file!);
       const annotations = item.file ? await fetchAnnotationContext(item.file.id) : '';
@@ -370,6 +371,7 @@ export default function AiAssistantPage() {
     setBusy(true);
     setError('');
     setNotice('');
+    setAnnotationContext('');
     try {
       const text = await extractFileText(file);
       if (!text.trim()) throw new Error('No readable text was found in this file.');
