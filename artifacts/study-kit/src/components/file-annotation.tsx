@@ -349,7 +349,7 @@ export default function FileAnnotationViewer({
         }
       `}</style>
       <header className="relative z-30 flex min-h-14 shrink-0 items-center gap-3 border-b border-white/10 bg-[#202020] px-3 py-2 sm:px-5">
-        <button type="button" onClick={onBack} className="inline-flex shrink-0 items-center gap-1 rounded-lg px-3 py-2 text-sm hover:bg-white/10" aria-label="Back to file viewer"><ChevronLeft size={18}/> <span>Back</span></button>
+        <button type="button" onClick={onBack} className="inline-flex shrink-0 items-center gap-1 rounded-lg px-3 py-2 text-sm hover:bg-white/10" aria-label="Back to Files"><ChevronLeft size={18}/> <span>Back to Files</span></button>
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold">{file.name}</p>
           <p className="text-[10px] text-white/55">{pdf ? `${pageCount} pages · scroll to navigate` : 'Annotation layer'}</p>
