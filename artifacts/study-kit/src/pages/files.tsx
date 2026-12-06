@@ -766,12 +766,12 @@ function formatDate(value: string) {
 }
 function iconFor(type: string, name = '') {
   const t = type.toLowerCase();
-  if (t.includes('pdf') || /\\.pdf$/i.test(name)) return FileText;
+  if (t.includes('pdf') || /\.pdf$/i.test(name)) return FileText;
   if (t.startsWith('image/')) return FileImage;
   if (t.startsWith('video/')) return FileVideo;
   if (t.startsWith('audio/')) return FileAudio;
-  if (t.includes('zip') || t.includes('archive') || /\\.(zip|rar|7z|tar|gz)$/i.test(name)) return FileArchive;
-  if (t.includes('word') || t.includes('text') || /\\.(doc|docx|txt|md)$/i.test(name)) return FileText;
+  if (t.includes('zip') || t.includes('archive') || /\.(zip|rar|7z|tar|gz)$/i.test(name)) return FileArchive;
+  if (t.includes('word') || t.includes('text') || /\.(doc|docx|txt|md)$/i.test(name)) return FileText;
   return File;
 }
 function safeName(name: string) {
@@ -862,9 +862,9 @@ function PdfPreview({ src, name, onRefreshSignedUrl }: { src: string; name: stri
 }
 
 function FileViewer({ file, src, onClose, onAnnotationSaved }: { file: FileRow; src: string; onClose: () => void; onAnnotationSaved: (fileId: string) => void }) {
-  const isPdf = file.type.includes('pdf') || /\\.pdf$/i.test(file.name);
+  const isPdf = file.type.includes('pdf') || /\.pdf$/i.test(file.name);
   const isImage = file.type.startsWith('image/');
-  const isText = file.type.startsWith('text/') || /\\.(txt|md|csv|log)$/i.test(file.name);
+  const isText = file.type.startsWith('text/') || /\.(txt|md|csv|log)$/i.test(file.name);
   const isVideo = file.type.startsWith('video/');
 
   if (isPdf || isImage || isText) {
