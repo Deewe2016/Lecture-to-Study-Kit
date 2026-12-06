@@ -686,3 +686,77 @@ img, video, canvas, svg { max-width: 100%; }
     transition: none;
   }
 }
+
+
+/* Ask AI response typography and document-style Markdown rendering. */
+.ai-assistant-markdown {
+  min-width: 0;
+  color: hsl(var(--foreground));
+  font-size: 15px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.ai-assistant-markdown > :first-child { margin-top: 0; }
+.ai-assistant-markdown > :last-child { margin-bottom: 0; }
+.ai-assistant-markdown p { margin: 0 0 0.7rem; font-size: 15px; line-height: 1.6; }
+.ai-assistant-markdown h1,
+.ai-assistant-markdown h2,
+.ai-assistant-markdown h3,
+.ai-assistant-markdown h4 {
+  margin: 1rem 0 0.45rem;
+  color: hsl(var(--foreground));
+  font-weight: 700;
+  line-height: 1.35;
+}
+.ai-assistant-markdown h1 { font-size: 1.45rem; }
+.ai-assistant-markdown h2 { font-size: 1.3rem; }
+.ai-assistant-markdown h3 { font-size: 1.15rem; }
+.ai-assistant-markdown h4 { font-size: 1.05rem; }
+.ai-assistant-markdown strong { font-weight: 700; }
+.ai-assistant-markdown em { font-style: italic; }
+.ai-assistant-markdown ul,
+.ai-assistant-markdown ol {
+  margin: 0.35rem 0 0.85rem;
+  padding-left: 1.6rem;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.ai-assistant-markdown ul { list-style: disc; }
+.ai-assistant-markdown ol { list-style: decimal; }
+.ai-assistant-markdown li { margin: 0.18rem 0; padding-left: 0.15rem; }
+.ai-assistant-markdown li > p { margin: 0.2rem 0; }
+.ai-assistant-markdown blockquote {
+  margin: 0.7rem 0;
+  padding: 0.2rem 0 0.2rem 0.9rem;
+  border-left: 3px solid hsl(var(--border));
+  color: hsl(var(--muted-foreground));
+}
+.ai-assistant-markdown pre {
+  margin: 0.7rem 0;
+  overflow-x: auto;
+  border: 1px solid hsl(var(--border));
+  border-radius: 0.5rem;
+  padding: 0.8rem;
+  background: hsl(var(--secondary) / 0.45);
+  font-size: 0.9rem;
+}
+.ai-assistant-markdown :not(pre) > code {
+  border-radius: 0.25rem;
+  padding: 0.08rem 0.25rem;
+  background: hsl(var(--secondary));
+  font-size: 0.9em;
+}
+.ai-assistant-markdown table { display: block; width: 100%; overflow-x: auto; border-collapse: collapse; margin: 0.7rem 0; }
+.ai-assistant-markdown th,
+.ai-assistant-markdown td { border: 1px solid hsl(var(--border)); padding: 0.45rem 0.65rem; text-align: left; }
+.ai-assistant-markdown th { font-weight: 700; background: hsl(var(--secondary) / 0.55); }
+.ai-assistant-markdown hr { display: none; }
+.ai-assistant-markdown a { color: hsl(var(--primary)); text-decoration: underline; text-underline-offset: 2px; }
+.ai-assistant-markdown mjx-container[display="true"] {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  margin: 0.75rem 0 !important;
+}
+.ai-assistant-markdown mjx-container { font-size: 1.05em; }
