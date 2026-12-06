@@ -1990,7 +1990,7 @@ export default function FilesPage() {
   );
 
   const folderCard = (folder: FolderRow) => (
-    <div key={folder.id} className="group rounded-xl border border-border bg-card p-4 hover:border-primary/40">
+    <div key={folder.id} onDragOver={event => event.preventDefault()} onDrop={event => { const reportId = event.dataTransfer.getData("application/x-flexus-grade-report"); if (reportId) { event.preventDefault(); void (async () => { try { await api(`/rest/v1/files?id=eq.${encodeURIComponent(reportId)}`, { method: "PATCH", body: JSON.stringify({ folder_id: folder.id }) }); setFiles(previous => previous.map(item => item.id === reportId ? { ...item, folder_id: folder.id } : item)); } catch (e) { setError(e instanceof Error ? e.message : "Could not move Grade Report."); } })(); } }} className="group rounded-xl border border-border bg-card p-4 hover:border-primary/40">
       <div className="flex items-start gap-3">
         <button type="button" onClick={() => { setSelected(folder.id); setSearch(''); setFolderDrawerOpen(false); }} className="flex min-w-0 flex-1 items-center gap-3 text-left">
           <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><Folder size={23}/></div>
@@ -2064,7 +2064,7 @@ export default function FilesPage() {
     const isPdf = !isReport && (file.type.toLowerCase().includes('pdf') || /\\.pdf$/i.test(file.name));
     const Icon = iconFor(file.type, file.name);
     return (
-      <div key={file.id} className="group relative rounded-xl border border-border bg-card p-4 hover:border-primary/40">
+      <div key={file.id} draggable={isReport} onDragStart={event => { if (isReport) event.dataTransfer.setData("application/x-flexus-grade-report", file.id); }} className="group relative rounded-xl border border-border bg-card p-4 hover:border-primary/40">
         <div role="button" tabIndex={0} onClick={() => void openFile(file)}
           onKeyDown={e=>{if(e.key==='Enter'||e.key===' ') void openFile(file)}}
           className="w-full text-left" aria-label={'Open ' + file.name}>
@@ -2080,8 +2080,8 @@ export default function FilesPage() {
               className="mt-3 h-7 w-full rounded border border-input bg-background px-1.5 text-sm outline-none" />
           ) : (
             <p onDoubleClick={(e)=>{e.stopPropagation(); setEditingItem({kind:'file',id:file.id}); setEditingValue(file.name);}}
-              className="mt-3 whitespace-normal break-words text-sm font-medium leading-snug" title={file.name}>
-              {file.name}
+              className="mt-3 whitespace-normal break-words text-sm font-medium leading-snug" title={isReport ? file.name.replace(/ - Grade Report\.json$/i, '') : file.name}>
+              {isReport ? file.name.replace(/ - Grade Report\.json$/i, '') : file.name}
             </p>
           )}
           {isReport ? <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
