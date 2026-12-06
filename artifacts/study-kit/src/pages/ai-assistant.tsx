@@ -44,7 +44,7 @@ function loadMathJax(): Promise<void> {
 
   mathJaxWindow.MathJax = {
     tex: {
-      inlineMath: [['
+      inlineMath: [['$', '$'], ['\\(', '\\)']],
       displayMath: [['$', '$'], ['\\[', '\\]']],
       processEscapes: true,
     },
@@ -76,7 +76,7 @@ function AssistantMarkdown({ content }: { content: string }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mathExpressions: string[] = [];
   const markdownWithMathPlaceholders = content.replace(
-    /(\\$\\$[\\s\\S]+?\\$\\$|\\\\\\[[\\s\\S]+?\\\\\\]|\\\\\\([\\s\\S]+?\\\\\\)|(?<!\\$)\\$(?!\\$)[^\\n$]+\\$)/g,
+    /(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|(?<!\$)\$(?!\$)[^\n$]+\$)/g,
     expression => {
       const placeholder = `MATHJAX_PLACEHOLDER_${mathExpressions.length}_END`;
       mathExpressions.push(expression);
