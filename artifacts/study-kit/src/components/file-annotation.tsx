@@ -210,18 +210,78 @@ export default function FileAnnotationViewer({
 
   useEffect(() => {
     let cancelled = false;
-    if (!isTextFile(file)) {
-      setTextContent('');
-      return;
-    }
+    const extension = fileExtension(file);
+    const supported = isTextFile(file) || ['docx', 'pptx', 'xlsx'].includes(extension);
+    setDocumentPages([]);
+    setTableRows([]);
+    if (!supported) { setTextContent(''); return; }
     setTextPageLoading(true);
-    void fetch(src).then(async response => {
-      if (!response.ok) throw new Error('Could not load the text file.');
-      return response.text();
-    }).then(text => {
-      if (!cancelled) setTextContent(text.slice(0, 120000));
-    }).catch(e => {
-      if (!cancelled) setError(e instanceof Error ? e.message : 'Could not preview this text file.');
+    void (async () => {
+      if (['docx', 'pptx', 'xlsx'].includes(extension)) {
+        const entries = await readZipEntriesFromUrl(src);
+        if (extension === 'docx') {
+          const xml = entries['word/document.xml'];
+          if (!xml) throw new Error('This Word document does not contain readable text.');
+          const parsed = parseOfficeXml(xml);
+          const paragraphs = Array.from(parsed.getElementsByTagName('w:p')).map(paragraph =>
+            Array.from(paragraph.getElementsByTagName('w:t')).map(node => node.textContent || '').join('')
+          );
+          if (!cancelled) setTextContent(paragraphs.join('\n').slice(0, 120000));
+        } else if (extension === 'pptx') {
+          const slides = Object.keys(entries).filter(name => /^ppt\/slides\/slide\d+\.xml$/i.test(name))
+            .sort((a, b) => Number(a.match(/slide(\d+)/i)?.[1]) - Number(b.match(/slide(\d+)/i)?.[1]));
+          const pages = slides.map((name, index) => {
+            const parsed = parseOfficeXml(entries[name]);
+            const lines = Array.from(parsed.getElementsByTagName('a:p')).map(paragraph =>
+              Array.from(paragraph.getElementsByTagName('a:t')).map(node => node.textContent || '').join('')
+            ).filter(Boolean);
+            return 'Slide ' + (index + 1) + '\n' + lines.join('\n');
+          });
+          if (!pages.length) throw new Error('No readable slides were found in this PowerPoint file.');
+          if (!cancelled) setDocumentPages(pages);
+        } else {
+          const shared = entries['xl/sharedStrings.xml']
+            ? Array.from(parseOfficeXml(entries['xl/sharedStrings.xml']).getElementsByTagName('si')).map(item =>
+              Array.from(item.getElementsByTagName('t')).map(node => node.textContent || '').join('')
+            ) : [];
+          const sheets = Object.keys(entries).filter(name => /^xl\/worksheets\/sheet\d+\.xml$/i.test(name))
+            .sort((a, b) => Number(a.match(/sheet(\d+)/i)?.[1]) - Number(b.match(/sheet(\d+)/i)?.[1]));
+          const rows = sheets.flatMap(name => {
+            const parsed = parseOfficeXml(entries[name]);
+            return Array.from(parsed.getElementsByTagName('row')).map(row =>
+              Array.from(row.getElementsByTagName('c')).map(cell => {
+                const value = cell.getElementsByTagName('v')[0]?.textContent || '';
+                return cell.getAttribute('t') === 's' ? (shared[Number(value)] || '') : value;
+              })
+            );
+          });
+          if (!cancelled) setTableRows(rows);
+        }
+      } else {
+        const response = await fetch(src);
+        if (!response.ok) throw new Error('Could not load the text file.');
+        const raw = await response.text();
+        let text = raw;
+        if (extension === 'json') text = JSON.stringify(JSON.parse(raw), null, 2);
+        if (extension === 'csv') {
+          const rows = raw.split(/\r?\n/).filter(line => line.length).map(line => {
+            const cells: string[] = [];
+            let value = '', quoted = false;
+            for (let index = 0; index < line.length; index += 1) {
+              const char = line[index];
+              if (char === '"' && line[index + 1] === '"' && quoted) { value += '"'; index += 1; }
+              else if (char === '"') quoted = !quoted;
+              else if (char === ',' && !quoted) { cells.push(value.trim()); value = ''; }
+              else value += char;
+            }
+            cells.push(value.trim());
+            return cells;
+          });
+          if (!cancelled) setTableRows(rows);
+        } else if (!cancelled) setTextContent(text.slice(0, 120000));
+      }
+    })().catch(e => {
+      if (!cancelled) setError(e instanceof Error ? e.message : 'Could not preview this file.');
     }).finally(() => {
       if (!cancelled) setTextPageLoading(false);
     });
