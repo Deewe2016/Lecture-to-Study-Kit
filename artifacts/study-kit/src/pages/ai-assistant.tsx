@@ -15,6 +15,8 @@ type Rubric = { title: string; assignmentSummary: string; categories: RubricCate
 type GradeCategory = { name: string; score: number; maxScore: number; feedback: string; status: string; hint?: string };
 type GradeResult = { score: number; grade: string; summary: string; categories: GradeCategory[]; strengths: string[]; nextSteps: string[]; targetedHints: string[] };
 type ChatMessage = { role: 'user' | 'assistant'; content: string };
+type AnnotationScene = { elements?: Array<Record<string, any>> };
+type AnnotationRow = { data?: { pages?: Record<string, AnnotationScene> } | null };
 
 const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL || '').replace(/\/$/, '');
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
@@ -214,6 +216,7 @@ export default function AiAssistantPage() {
   };
   const [sourceText, setSourceText] = useState('');
   const [sourceName, setSourceName] = useState('');
+  const [annotationContext, setAnnotationContext] = useState('');
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [libraryItems, setLibraryItems] = useState<LibraryItem[]>([]);
   const [loadingLibrary, setLoadingLibrary] = useState(false);
@@ -265,6 +268,53 @@ export default function AiAssistantPage() {
     return extractFileText(new File([blob], file.name, { type: file.type || blob.type }));
   };
 
+  const fetchAnnotationContext = async (fileId: string): Promise<string> => {
+    const response = await authenticatedFetch(
+      SUPABASE_URL + '/rest/v1/annotations?select=data&file_id=eq.' + encodeURIComponent(fileId) + '&limit=1',
+      { headers: { apikey: SUPABASE_ANON_KEY } },
+    );
+    const rows = await response.json().catch(() => []);
+    if (!response.ok) throw new Error('Could not load annotations for this file.');
+    const pages = (Array.isArray(rows) ? rows[0]?.data?.pages : null) as Record<string, AnnotationScene> | null;
+    if (!pages || typeof pages !== 'object') return '';
+    const entries: string[] = [];
+    Object.entries(pages)
+      .sort(([a], [b]) => Number(a) - Number(b))
+      .forEach(([page, scene]) => {
+        const elements = Array.isArray(scene?.elements) ? scene.elements : [];
+        elements.forEach(element => {
+          if (!element || element.isDeleted) return;
+          const text = [element.text, element.originalText, element.label, element.customData?.text]
+            .find(value => typeof value === 'string' && value.trim());
+          if (typeof text === 'string') entries.push('Page ' + page + ': ' + text.trim());
+        });
+      });
+    return entries.length
+      ? "The following are the student's annotations on this document:\n" + entries.map(entry => '- ' + entry).join('\n')
+      : '';
+  };
+
+  const findLaptopFileAnnotations = async (fileName: string): Promise<string> => {
+    if (!user?.id) return '';
+    const response = await authenticatedFetch(
+      SUPABASE_URL + '/rest/v1/files?select=id,name&owner_id=eq.' + encodeURIComponent(user.id) + '&name=ilike.' + encodeURIComponent(fileName) + '&limit=1',
+      { headers: { apikey: SUPABASE_ANON_KEY } },
+    );
+    if (!response.ok) {
+      console.warn('Could not check Flexus Files for a matching upload name.');
+      return '';
+    }
+    const rows = await response.json().catch(() => []);
+    const match = Array.isArray(rows) ? rows[0] : null;
+    return match?.id ? fetchAnnotationContext(String(match.id)) : '';
+  };
+
+  const contentWithAnnotations = () => {
+    if (!annotationContext) return sourceText;
+    const prefix = annotationContext + '\n\nFile content:\n';
+    return prefix + sourceText.slice(0, Math.max(0, 24000 - prefix.length));
+  };
+
   const loadLibrary = async () => {
     if (!user) return;
     setLoadingLibrary(true);
@@ -297,6 +347,8 @@ export default function AiAssistantPage() {
     setNotice('');
     try {
       const text = item.document ? flattenDocument(item.document.content) : await readExistingFile(item.file!);
+      const annotations = item.file ? await fetchAnnotationContext(item.file.id) : '';
+      setAnnotationContext(annotations);
       if (!text.trim()) throw new Error('This file does not contain readable text.');
       setSourceText(text.slice(0, 24000));
       setSourceName(item.name);
@@ -323,6 +375,7 @@ export default function AiAssistantPage() {
       if (!text.trim()) throw new Error('No readable text was found in this file.');
       setSourceText(text.slice(0, 24000));
       setSourceName(file.name);
+      setAnnotationContext(await findLaptopFileAnnotations(file.name));
       setRubric(null);
       setGradeResult(null);
       setNotice('File loaded. Generate a rubric to review it before grading.');
@@ -341,7 +394,7 @@ export default function AiAssistantPage() {
     setGradeResult(null);
     try {
       const data = await apiRequest('rubric', {
-        content: sourceText,
+        content: contentWithAnnotations(),
         fileName: sourceName,
         profile: { age: user.age ?? null, grade: user.grade || 'Not provided' },
       });
@@ -411,7 +464,7 @@ export default function AiAssistantPage() {
     setError('');
     setNotice('');
     try {
-      const data = await apiRequest('grade', { content: sourceText, fileName: sourceName, rubric, profile: { age: user?.age ?? null, grade: user?.grade || 'Not provided' } });
+      const data = await apiRequest('grade', { content: contentWithAnnotations(), fileName: sourceName, rubric, profile: { age: user?.age ?? null, grade: user?.grade || 'Not provided' } });
       setGradeResult(data.result as GradeResult);
       setNotice('Grading is complete. Review the feedback and targeted hints below.');
     } catch (e) {
@@ -487,7 +540,7 @@ export default function AiAssistantPage() {
             <input ref={fileInputRef} type="file" accept=".pdf,.docx,.txt,.md,.csv,.html,.rtf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/*" className="hidden" onChange={chooseUpload} />
           </div>
           <p className="mt-3 text-xs text-muted-foreground">Supported: PDF, Word (.docx), and text files, plus documents already saved in Flexus Files.</p>
-          {sourceName && <div className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2.5"><div className="flex min-w-0 items-center gap-2 text-sm"><FileText size={16} className="shrink-0 text-muted-foreground" /><span className="truncate">{sourceName}</span><span className="shrink-0 text-xs text-muted-foreground">{sourceText.length.toLocaleString()} characters</span></div><button type="button" aria-label="Remove selected file" onClick={() => { setSourceText(''); setSourceName(''); setRubric(null); setGradeResult(null); }} className="rounded p-1 text-muted-foreground hover:bg-secondary hover:text-foreground"><X size={16} /></button></div>}
+          {sourceName && <div className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2.5"><div className="flex min-w-0 items-center gap-2 text-sm"><FileText size={16} className="shrink-0 text-muted-foreground" /><span className="truncate">{sourceName}</span><span className="shrink-0 text-xs text-muted-foreground">{sourceText.length.toLocaleString()} characters</span></div><button type="button" aria-label="Remove selected file" onClick={() => { setSourceText(''); setSourceName(''); setAnnotationContext(''); setRubric(null); setGradeResult(null); }} className="rounded p-1 text-muted-foreground hover:bg-secondary hover:text-foreground"><X size={16} /></button></div>}
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <button type="button" onClick={() => void generateRubric()} disabled={!sourceText.trim() || busy} className="focus-ring h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">{busy ? 'Working…' : 'Generate Rubric'}</button>
