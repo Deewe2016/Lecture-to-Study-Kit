@@ -901,7 +901,7 @@ function FileViewer({ file, src, onClose, onAnnotationSaved }: { file: FileRow; 
             <div className="w-full max-w-md rounded-2xl border border-border bg-card p-8 text-center">
               <File size={40} className="mx-auto text-primary"/>
               <h2 className="mt-4 font-serif text-2xl">Preview unavailable</h2>
-              <p className="mt-2 text-sm text-muted-foreground">This file type cannot be previewed in Flexus.</p>
+              <p className="mt-2 text-sm text-muted-foreground">Preview not available for this file type</p>
               <a href={src} download={file.name} target="_blank" rel="noreferrer" className="mt-6 inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground"><Download size={15}/> Download file</a>
             </div>
           </div>
