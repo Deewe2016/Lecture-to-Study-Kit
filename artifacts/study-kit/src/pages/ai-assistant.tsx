@@ -530,6 +530,50 @@ export default function AiAssistantPage() {
     }
   };
 
+  useEffect(() => {
+    const reportId = new URLSearchParams(window.location.search).get('gradeReportId');
+    if (!reportId || !user?.id) return;
+    let active = true;
+    const loadSavedGradeReport = async () => {
+      setBusy(true);
+      setError('');
+      try {
+        const rowResponse = await authenticatedFetch(
+          SUPABASE_URL + '/rest/v1/files?select=id,name,storage_path,owner_id&type=like.' + encodeURIComponent('application/vnd.flexus.grade-report+json%') + '&id=eq.' + encodeURIComponent(reportId) + '&owner_id=eq.' + encodeURIComponent(user.id) + '&limit=1',
+          { headers: { apikey: SUPABASE_ANON_KEY } },
+        );
+        const rows = await rowResponse.json().catch(() => []);
+        if (!rowResponse.ok || !rows?.[0]) throw new Error('Could not find this Grade Report in your Files.');
+        const file = rows[0] as FileRow;
+        const signedResponse = await authenticatedFetch(
+          SUPABASE_URL + '/storage/v1/object/sign/user-files/' + file.storage_path.split('/').map(encodeURIComponent).join('/'),
+          { method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ expiresIn: 600 }) },
+        );
+        const signed = await signedResponse.json().catch(() => ({}));
+        if (!signedResponse.ok) throw new Error(signed?.message || 'Could not open this Grade Report.');
+        const signedUrl = signed.signedURL?.startsWith('http') ? signed.signedURL : SUPABASE_URL + '/storage/v1' + signed.signedURL;
+        const download = await fetch(signedUrl);
+        if (!download.ok) throw new Error('Could not download this Grade Report.');
+        const report = await download.json();
+        if (!active) return;
+        if (report?.type !== 'grade-report' || !report.rubric || !report.grade) throw new Error('This file does not contain a valid Grade Report.');
+        setReportAssignmentName(String(report.assignmentName || file.name.replace(/ - Grade Report\\.json$/i, '')));
+        setSourceName(String(report.sourceFileName || ''));
+        setSourceText(String(report.sourceFileContent || ''));
+        setAnnotationContext(String(report.annotations || ''));
+        setRubric(report.rubric as Rubric);
+        setGradeResult(report.grade as GradeResult);
+        setNotice('Grade Report loaded from Files. No regrading is needed.');
+      } catch (loadError) {
+        if (active) setError(loadError instanceof Error ? loadError.message : 'Could not load this Grade Report.');
+      } finally {
+        if (active) setBusy(false);
+      }
+    };
+    void loadSavedGradeReport();
+    return () => { active = false; };
+  }, [user?.id]);
+
   return (
     <main ref={assistantPageRef} className={`workspace-main mx-0 min-h-dvh w-full max-w-none space-y-6 px-5 py-6 md:px-8 ${isFullscreen ? 'fixed inset-0 z-[100] h-dvh overflow-y-auto bg-background' : ''}`}>
       <header className="flex items-start justify-between gap-4">
@@ -551,6 +595,7 @@ export default function AiAssistantPage() {
       )}
 
       <section className="rounded-xl border border-border bg-card p-5 shadow-sm sm:p-6">
+        {reportAssignmentName && <div className="mb-4 rounded-lg border border-primary/25 bg-primary/5 px-4 py-3"><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Grade Report</p><p className="mt-1 text-base font-semibold">{reportAssignmentName}</p></div>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold">Grading</h2>
