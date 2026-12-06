@@ -440,7 +440,7 @@ export default function AiAssistantPage() {
     const gradeType = kind === 'grade'
       ? 'application/vnd.flexus.grade-report+json;score=' + encodeURIComponent(String(gradeResult!.score)) + ';grade=' + encodeURIComponent(gradeResult!.grade) + ';graded-at=' + encodeURIComponent(gradedAt)
       : 'application/json';
-    const file = new File([JSON.stringify(payload, null, 2)], name, { type: gradeType });
+    const file = new File([JSON.stringify(payload, null, 2)], name, { type: 'application/json' });
     setSaving(kind);
     setError('');
     setNotice('');
@@ -466,7 +466,7 @@ export default function AiAssistantPage() {
       storagePath = user.id + '/' + folderId + '/' + Date.now() + '-' + name.replace(/[^a-zA-Z0-9._-]+/g, '_');
       const upload = await authenticatedFetch(SUPABASE_URL + '/storage/v1/object/user-files/' + storagePath.split('/').map(encodeURIComponent).join('/'), {
         method: 'POST',
-        headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': gradeType, 'x-upsert': 'false' },
+        headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'x-upsert': 'false' },
         body: file,
       });
       if (!upload.ok) throw new Error('Could not upload the saved result to Files.');
