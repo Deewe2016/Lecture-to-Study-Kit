@@ -293,7 +293,7 @@ async function extractFileText(file: File): Promise<string> {
 }
 
 async function imageDataUrl(file: File): Promise<string> {
-  if (file.size > 5 * 1024 * 1024) throw new Error('Please choose an image smaller than 5 MB.');
+  if (file.size > 3 * 1024 * 1024) throw new Error('Please choose an image smaller than 5 MB.');
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Could not read this image.'));
@@ -438,7 +438,7 @@ export default function AiAssistantPage() {
       const docs = await docsResponse.json().catch(() => []);
       if (!filesResponse.ok || !docsResponse.ok) throw new Error('Could not load your Flexus files.');
       const fileItems: LibraryItem[] = (Array.isArray(files) ? files : [])
-        .filter((file: FileRow) => /\.pdf$|\.docx$|\.txt$|\.md$|\.csv$|\.html$|\.rtf$/i.test(file.name) || file.type === 'application/pdf' || file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' || file.type.startsWith('text/'))
+        .filter((file: FileRow) => /\.(pdf|docx|pptx|xlsx|txt|md|json|csv|png|jpe?g)$/i.test(file.name))
         .map((file: FileRow) => ({ id: file.id, name: file.name, kind: 'file', file }));
       const documentItems: LibraryItem[] = (Array.isArray(docs) ? docs : [])
         .map((document: DocumentRow) => ({ id: document.id, name: document.title, kind: 'document', document }));
@@ -458,7 +458,7 @@ export default function AiAssistantPage() {
     setAnnotationContext('');
     try {
       const selectedFile = item.document ? null : await readExistingFile(item.file!);
-      const image = selectedFile && /\\.(png|jpe?g)$/i.test(selectedFile.name) ? await imageDataUrl(selectedFile) : '';
+      const image = selectedFile && /\.(png|jpe?g)$/i.test(selectedFile.name) ? await imageDataUrl(selectedFile) : '';
       const text = item.document ? flattenDocument(item.document.content) : image ? '[Image attachment: ' + item.name + ']' : await extractFileText(selectedFile!);
       const annotations = item.file ? await fetchAnnotationContext(item.file.id) : '';
       setAnnotationContext(annotations);
@@ -487,9 +487,10 @@ export default function AiAssistantPage() {
     setError('');
     setNotice('');
     setAnnotationContext('');
+    setSourceImageDataUrl('');
     try {
-      if (/\\.mp4$/i.test(file.name) || file.type.startsWith('video/')) throw new Error('MP4 files can be previewed in Files, but cannot be uploaded for grading.');
-      const image = /\\.(png|jpe?g)$/i.test(file.name) || file.type.startsWith('image/') ? await imageDataUrl(file) : '';
+      if (/\.mp4$/i.test(file.name) || file.type.startsWith('video/')) throw new Error('MP4 files can be previewed in Files, but cannot be uploaded for grading.');
+      const image = /\.(png|jpe?g)$/i.test(file.name) || file.type.startsWith('image/') ? await imageDataUrl(file) : '';
       const text = image ? '[Image attachment: ' + file.name + ']' : await extractFileText(file);
       if (!text.trim() && !image) throw new Error('No readable text was found in this file.');
       setSourceText(text.slice(0, 24000));
