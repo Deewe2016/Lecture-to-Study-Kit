@@ -13,7 +13,7 @@ async function groq(messages, options = {}) {
   }
 
   const requestPayload = {
-    model: MODEL,
+    model: options.model || MODEL,
     temperature: options.temperature ?? 0.2,
     max_tokens: options.max_tokens ?? 3000,
     ...(options.json ? { response_format: { type: "json_object" } } : {}),
@@ -95,9 +95,27 @@ function profileContext(profile) {
   return `Student age: ${age ?? "not provided"}. School grade: ${grade}. Adapt vocabulary, expectations, rubric complexity, and feedback to this learner's developmental and academic level. Do not assume college-level knowledge unless grade is College.`;
 }
 
-function validateContent(content) {
+function imageInput(body) {
+  const value = typeof body.imageDataUrl === "string" ? body.imageDataUrl : "";
+  if (!value) return null;
+  if (value.length > 7_000_000) throw new Error("This image is too large. Please choose an image smaller than 5 MB.");
+  if (!/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(value)) {
+    throw new Error("Only PNG and JPEG images can be sent to the AI Assistant.");
+  }
+  return value;
+}
+
+function userContent(prompt, image) {
+  if (!image) return prompt;
+  return [
+    { type: "text", text: prompt + "\n\nReview the attached image as the student's submitted work. Read visible text, diagrams, tables, and labels carefully." },
+    { type: "image_url", image_url: { url: image } },
+  ];
+}
+
+function validateContent(content, hasImage = false) {
   const text = clean(content);
-  if (text.length < 80) throw new Error("This file does not contain enough readable content to create a useful rubric.");
+  if (!hasImage && text.length < 80) throw new Error("This file does not contain enough readable content to create a useful rubric.");
   return text.slice(0, 24000);
 }
 
@@ -107,7 +125,8 @@ export default async function handler(req, res) {
   const action = clean(body.action);
   try {
     if (action === "rubric") {
-      const content = validateContent(body.content);
+      const image = imageInput(body);
+      const content = validateContent(body.content, Boolean(image));
       const level = profileContext(body.profile);
       const prompt = [
         "Create a fair, specific assessment rubric for the submitted school assignment.",
@@ -119,8 +138,8 @@ export default async function handler(req, res) {
       ].join("\n\n");
       const raw = await groq([
         { role: "system", content: "You are an educational assessment designer. Return only valid JSON. Be fair, constructive, and age-appropriate." },
-        { role: "user", content: prompt },
-      ], { json: true, max_tokens: 2600 });
+        { role: "user", content: userContent(prompt, image) },
+      ], { json: true, max_tokens: 2600, ...(image ? { model: "meta-llama/llama-4-scout-17b-16e-instruct" } : {}) });
       const rubric = parseJson(raw);
       if (!Array.isArray(rubric.categories) || rubric.categories.length < 2) throw new Error("The rubric did not contain enough assessment categories. Please try again.");
       rubric.categories = rubric.categories.map((item) => ({
@@ -144,7 +163,8 @@ export default async function handler(req, res) {
     }
 
     if (action === "grade") {
-      const content = validateContent(body.content);
+      const image = imageInput(body);
+      const content = validateContent(body.content, Boolean(image));
       const rubric = body.rubric;
       if (!rubric || !Array.isArray(rubric.categories) || !rubric.categories.length) return res.status(400).json({ error: "Generate a rubric before grading." });
       const prompt = [
@@ -156,8 +176,8 @@ export default async function handler(req, res) {
       ].join("\n\n");
       const raw = await groq([
         { role: "system", content: "You are a careful, constructive teacher. Assess only what is evidenced in the submission. Return valid JSON only." },
-        { role: "user", content: prompt },
-      ], { json: true, max_tokens: 3200 });
+        { role: "user", content: userContent(prompt, image) },
+      ], { json: true, max_tokens: 3200, ...(image ? { model: "meta-llama/llama-4-scout-17b-16e-instruct" } : {}) });
       const result = parseJson(raw);
       result.categories = Array.isArray(result.categories) ? result.categories.map((item) => ({
         name: clean(item.name) || "Assessment category",
