@@ -96,6 +96,7 @@ type RubricData = {
   assignmentSummary?: string;
   summary?: string;
   assignmentDescription?: string;
+  assignment?: string;
   description?: string;
 };
 
@@ -105,6 +106,7 @@ function isRubricData(value: unknown): value is RubricData {
   return typeof candidate.title === 'string'
     && candidate.title.trim().length > 0
     && Array.isArray(candidate.categories)
+    && candidate.categories.every(category => Boolean(category) && typeof category === 'object' && !Array.isArray(category))
     && candidate.totalPoints !== undefined
     && candidate.totalPoints !== null;
 }
@@ -117,8 +119,9 @@ function rubricCategoryPoints(category: RubricCategory) {
   return category.points ?? category.pointWeight ?? category.weight ?? category.pointsPossible;
 }
 
-function rubricCriterionText(criterion: string | { text?: string; criterion?: string; description?: string; name?: string }) {
+function rubricCriterionText(criterion: string | { text?: string; criterion?: string; description?: string; name?: string } | null | undefined) {
   if (typeof criterion === 'string') return criterion;
+  if (!criterion) return '';
   return criterion.text || criterion.criterion || criterion.description || criterion.name || '';
 }
 async function readZipEntriesFromUrl(src: string): Promise<Record<string, string>> {
@@ -558,9 +561,9 @@ export default function FileAnnotationViewer({
                 <header className="border-b border-border pb-5">
                   <p className="text-xs font-semibold uppercase tracking-[.16em] text-primary">Assessment rubric</p>
                   <h1 className="mt-2 font-serif text-3xl font-semibold tracking-tight">{rubricData.title}</h1>
-                  {(rubricData.assignmentSummary || rubricData.summary || rubricData.assignmentDescription || rubricData.description) && (
+                  {(rubricData.assignmentSummary || rubricData.summary || rubricData.assignmentDescription || rubricData.assignment || rubricData.description) && (
                     <p className="mt-3 max-w-3xl text-sm leading-6 text-muted-foreground">
-                      {rubricData.assignmentSummary || rubricData.summary || rubricData.assignmentDescription || rubricData.description}
+                      {rubricData.assignmentSummary || rubricData.summary || rubricData.assignmentDescription || rubricData.assignment || rubricData.description}
                     </p>
                   )}
                   <div className="mt-5 inline-flex items-baseline gap-2 rounded-lg border border-primary/20 bg-primary/10 px-4 py-2.5">
