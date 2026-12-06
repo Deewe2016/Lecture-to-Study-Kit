@@ -68,11 +68,12 @@ function isPdf(file: FileForAnnotation) {
 }
 
 function isImage(file: FileForAnnotation) {
-  return file.type.toLowerCase().startsWith('image/');
+  return file.type.toLowerCase().startsWith('image/') || /\.(png|jpe?g)$/i.test(file.name);
 }
 
 function isTextFile(file: FileForAnnotation) {
-  return file.type.toLowerCase().startsWith('text/') || /\.(txt|md|csv|json|log)$/i.test(file.name);
+  const extension = file.name.split('.').pop()?.toLowerCase();
+  return (file.type.toLowerCase().startsWith('text/') && extension !== 'csv') || ['txt', 'md', 'json', 'log'].includes(extension || '');
 }
 function fileExtension(file: FileForAnnotation) { return file.name.split('.').pop()?.toLowerCase() || ''; }
 async function readZipEntriesFromUrl(src: string): Promise<Record<string, string>> {
