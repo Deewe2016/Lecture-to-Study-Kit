@@ -212,7 +212,7 @@ export default function FileAnnotationViewer({
   useEffect(() => {
     let cancelled = false;
     const extension = fileExtension(file);
-    const supported = isTextFile(file) || ['docx', 'pptx', 'xlsx'].includes(extension);
+    const supported = isTextFile(file) || ['docx', 'pptx', 'xlsx', 'csv'].includes(extension);
     setDocumentPages([]);
     setTableRows([]);
     if (!supported) { setTextContent(''); return; }
@@ -512,7 +512,7 @@ export default function FileAnnotationViewer({
           </div>
         )}
       </main>
-      {editing && loaded && !(loading || (pdf && pdfCanvases.length === 0 && !error) || (textFile && textPageLoading)) && (
+      {editing && loaded && !(loading || (pdf && pdfCanvases.length === 0 && !error) || ((textFile || slideFile || tableFile) && textPageLoading)) && (
         <>
           <nav aria-label="Annotation tools" className="file-annotation-custom-toolbar">
             <button type="button" title="Select" aria-label="Select" className="file-annotation-tool-button" onClick={() => chooseTool('selection')}><MousePointer2 size={19}/></button>
