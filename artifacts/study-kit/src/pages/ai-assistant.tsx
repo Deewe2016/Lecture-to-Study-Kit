@@ -354,6 +354,7 @@ export default function AiAssistantPage() {
       if (!text.trim()) throw new Error('This file does not contain readable text.');
       setSourceText(text.slice(0, 24000));
       setSourceName(item.name);
+      setReportAssignmentName('');
       setRubric(null);
       setGradeResult(null);
       setLibraryOpen(false);
@@ -378,6 +379,7 @@ export default function AiAssistantPage() {
       if (!text.trim()) throw new Error('No readable text was found in this file.');
       setSourceText(text.slice(0, 24000));
       setSourceName(file.name);
+      setReportAssignmentName('');
       setAnnotationContext(await findLaptopFileAnnotations(file.name));
       setRubric(null);
       setGradeResult(null);
