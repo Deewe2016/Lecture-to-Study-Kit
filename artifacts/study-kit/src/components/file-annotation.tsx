@@ -93,6 +93,7 @@ export default function FileAnnotationViewer({
   const [textContent, setTextContent] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [error, setError] = useState('');
   const [loaded, setLoaded] = useState(false);
   const [textPageLoading, setTextPageLoading] = useState(false);
@@ -258,7 +259,7 @@ export default function FileAnnotationViewer({
     const scene = pageScenes[pageKey] || emptyScene();
     const initialData = { elements: scene.elements, appState: { ...scene.appState, viewBackgroundColor: 'transparent' }, files: scene.files };
     return loaded ? (
-      <div className="file-annotation-excalidraw" data-annotation-mode="true" data-page={pageKey}>
+      <div className="file-annotation-excalidraw" data-annotation-mode={String(editing)} data-page={pageKey}>
         <Suspense fallback={<div className="flex h-full items-center justify-center text-xs text-black/60">Loading drawing tools…</div>}>
           <Excalidraw key={pageKey} theme="light" initialData={initialData}
             excalidrawAPI={(api: any) => setPageApi(pageKey, api)}
@@ -353,6 +354,7 @@ export default function FileAnnotationViewer({
           <p className="truncate text-sm font-semibold">{file.name}</p>
           <p className="text-[10px] text-white/55">{pdf ? `${pageCount} pages · scroll to navigate` : 'Annotation layer'}</p>
         </div>
+        <button type="button" onClick={() => setEditing(value => !value)} disabled={!loaded || loading} className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-white/20 px-3 py-2 text-xs font-semibold text-white hover:bg-white/10 disabled:opacity-50">{editing ? "Done editing" : "Edit annotations"}</button>
         <button type="button" onClick={() => void save()} disabled={!loaded || saving || loading || (pdf && pdfCanvases.length === 0)} className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-cyan-400 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-300 disabled:cursor-not-allowed disabled:opacity-50 sm:px-4">
           {saving ? <LoaderCircle size={15} className="animate-spin"/> : <Save size={15}/>} {saving ? 'Saving…' : 'Save Annotation'}
         </button>
@@ -394,7 +396,7 @@ export default function FileAnnotationViewer({
           </div>
         )}
       </main>
-      {loaded && !(loading || (pdf && pdfCanvases.length === 0 && !error) || (textFile && textPageLoading)) && (
+      {editing && loaded && !(loading || (pdf && pdfCanvases.length === 0 && !error) || (textFile && textPageLoading)) && (
         <>
           <nav aria-label="Annotation tools" className="file-annotation-custom-toolbar">
             <button type="button" title="Select" aria-label="Select" className="file-annotation-tool-button" onClick={() => chooseTool('selection')}><MousePointer2 size={19}/></button>
