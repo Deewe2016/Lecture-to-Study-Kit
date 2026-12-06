@@ -226,6 +226,7 @@ export default function AiAssistantPage() {
   const [notice, setNotice] = useState('');
   const [rubric, setRubric] = useState<Rubric | null>(null);
   const [gradeResult, setGradeResult] = useState<GradeResult | null>(null);
+  const [reportAssignmentName, setReportAssignmentName] = useState('');
   const [chatInput, setChatInput] = useState('');
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatBusy, setChatBusy] = useState(false);
@@ -411,9 +412,30 @@ export default function AiAssistantPage() {
 
   const saveToFiles = async (kind: 'rubric' | 'grade') => {
     if (!user || !rubric) return;
-    const payload = kind === 'rubric' ? rubric : { rubric, grade: gradeResult, sourceFile: sourceName };
-    const name = kind === 'rubric' ? sourceName.replace(/\.[^.]+$/, '') + ' - Rubric.json' : sourceName.replace(/\.[^.]+$/, '') + ' - Grading Result.json';
-    const file = new File([JSON.stringify(payload, null, 2)], name, { type: 'application/json' });
+    if (kind === 'grade' && !gradeResult) return;
+    const assignmentName = kind === 'grade'
+      ? window.prompt('Name this assignment', reportAssignmentName || sourceName.replace(/\.[^.]+$/, '').trim())?.trim()
+      : '';
+    if (kind === 'grade' && !assignmentName) return;
+    const gradedAt = new Date().toISOString();
+    const report = kind === 'grade' ? {
+      type: 'grade-report',
+      assignmentName,
+      sourceFileName: sourceName,
+      sourceFileContent: sourceText,
+      annotations: annotationContext,
+      rubric,
+      grade: gradeResult,
+      feedback: { summary: gradeResult!.summary, categories: gradeResult!.categories, strengths: gradeResult!.strengths, nextSteps: gradeResult!.nextSteps },
+      hints: gradeResult!.targetedHints || [],
+      gradedAt,
+    } : null;
+    const payload = kind === 'rubric' ? rubric : report;
+    const name = kind === 'rubric' ? sourceName.replace(/\.[^.]+$/, '') + ' - Rubric.json' : assignmentName + ' - Grade Report.json';
+    const gradeType = kind === 'grade'
+      ? 'application/vnd.flexus.grade-report+json;score=' + encodeURIComponent(String(gradeResult!.score)) + ';grade=' + encodeURIComponent(gradeResult!.grade)
+      : 'application/json';
+    const file = new File([JSON.stringify(payload, null, 2)], name, { type: gradeType });
     setSaving(kind);
     setError('');
     setNotice('');
@@ -439,17 +461,18 @@ export default function AiAssistantPage() {
       storagePath = user.id + '/' + folderId + '/' + Date.now() + '-' + name.replace(/[^a-zA-Z0-9._-]+/g, '_');
       const upload = await authenticatedFetch(SUPABASE_URL + '/storage/v1/object/user-files/' + storagePath.split('/').map(encodeURIComponent).join('/'), {
         method: 'POST',
-        headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': file.type, 'x-upsert': 'false' },
+        headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': gradeType, 'x-upsert': 'false' },
         body: file,
       });
       if (!upload.ok) throw new Error('Could not upload the saved result to Files.');
       const createRow = await authenticatedFetch(SUPABASE_URL + '/rest/v1/files?select=id', {
         method: 'POST',
         headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation' },
-        body: JSON.stringify({ name, folder_id: folderId, owner_id: user.id, storage_path: storagePath, size: file.size, type: file.type }),
+        body: JSON.stringify({ name, folder_id: folderId, owner_id: user.id, storage_path: storagePath, size: file.size, type: gradeType }),
       });
       if (!createRow.ok) throw new Error('The result uploaded, but its Files card could not be created.');
-      setNotice(kind === 'rubric' ? 'Rubric saved to your Files page.' : 'Grading result saved to your Files page.');
+      if (kind === 'grade') setReportAssignmentName(assignmentName);
+      setNotice(kind === 'rubric' ? 'Rubric saved to your Files page.' : 'Grade Report saved to Files');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not save to Files.');
       if (storagePath) {
@@ -582,7 +605,7 @@ export default function AiAssistantPage() {
             <div className="rounded-lg bg-secondary/40 p-4"><h4 className="text-sm font-semibold">Next steps</h4><ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted-foreground">{gradeResult.nextSteps.map((item, index) => <li key={index}>{item}</li>)}</ul></div>
           </div>
           {gradeResult.targetedHints?.length > 0 && <div className="mt-4 rounded-lg border border-primary/30 p-4"><h4 className="text-sm font-semibold">Targeted hints</h4><p className="mt-1 text-xs text-muted-foreground">Use these prompts to improve your work. They guide your next step without giving away a full answer.</p><ul className="mt-2 list-disc space-y-1 pl-5 text-sm">{gradeResult.targetedHints.map((hint, index) => <li key={index}>{hint}</li>)}</ul></div>}
-          <button type="button" onClick={() => void saveToFiles('grade')} disabled={saving !== null} className="focus-ring mt-4 inline-flex h-10 items-center gap-2 rounded-lg border border-border px-4 text-sm font-medium hover:bg-secondary disabled:opacity-50"><Save size={15} /> {saving === 'grade' ? 'Saving…' : 'Save Grading Result to Files'}</button>
+          <button type="button" onClick={() => void saveToFiles('grade')} disabled={saving !== null} className="focus-ring mt-4 inline-flex h-10 items-center gap-2 rounded-lg border border-border px-4 text-sm font-medium hover:bg-secondary disabled:opacity-50"><Save size={15} /> {saving === 'grade' ? 'Saving…' : 'Save Grade Report'}</button>
         </div>}
       </section>
 
