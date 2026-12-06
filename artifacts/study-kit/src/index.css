@@ -5,46 +5,55 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  --color-background: hsl(var(--background)); --color-foreground: hsl(var(--foreground)); --color-border: hsl(var(--border)); --color-input: hsl(var(--input)); --color-ring: hsl(var(--ring));
-  --color-card: hsl(var(--card)); --color-card-foreground: hsl(var(--card-foreground)); --color-card-border: hsl(var(--card-border));
-  --color-primary: hsl(var(--primary)); --color-primary-foreground: hsl(var(--primary-foreground));
-  --color-secondary: hsl(var(--secondary)); --color-secondary-foreground: hsl(var(--secondary-foreground)); --color-muted: hsl(var(--muted)); --color-muted-foreground: hsl(var(--muted-foreground)); --color-accent: hsl(var(--accent)); --color-accent-foreground: hsl(var(--accent-foreground));
-  --color-destructive: hsl(var(--destructive)); --color-destructive-foreground: hsl(var(--destructive-foreground)); --color-sidebar: hsl(var(--sidebar)); --color-sidebar-foreground: hsl(var(--sidebar-foreground)); --color-sidebar-border: hsl(var(--sidebar-border));
+  --color-background: var(--bg-primary); --color-foreground: hsl(var(--foreground)); --color-border: var(--border); --color-input: var(--bg-card); --color-ring: var(--accent);
+  --color-card: var(--bg-card); --color-card-foreground: hsl(var(--card-foreground)); --color-card-border: var(--border);
+  --color-primary: var(--accent); --color-primary-foreground: #ffffff;
+  --color-secondary: var(--bg-secondary); --color-secondary-foreground: var(--text-primary); --color-muted: var(--bg-secondary); --color-muted-foreground: var(--text-secondary); --color-accent: var(--accent-subtle); --color-accent-foreground: var(--accent);
+  --color-destructive: hsl(var(--destructive)); --color-destructive-foreground: #ffffff; --color-sidebar: var(--bg-secondary); --color-sidebar-foreground: var(--text-secondary); --color-sidebar-border: var(--border);
   --font-sans: var(--app-font-sans); --font-serif: var(--app-font-serif); --font-mono: var(--app-font-mono);
   --radius-sm: calc(var(--radius) - 4px); --radius-md: calc(var(--radius) - 2px); --radius-lg: var(--radius); --radius-xl: calc(var(--radius) + 4px);
 }
 
 :root {
-  /* Deep navy foundation + dark blue secondary palette. */
-  --background: 222 55% 6%;
-  --foreground: 214 30% 93%;
-  --border: 220 38% 17%;
-  --card: 222 50% 9%;
-  --card-foreground: 214 30% 93%;
-  --card-border: 220 38% 18%;
-  --sidebar: 224 60% 4%;
-  --sidebar-foreground: 215 22% 70%;
-  --sidebar-border: 220 40% 12%;
-  --sidebar-primary: 195 100% 62%;
-  --sidebar-primary-foreground: 222 55% 6%;
-  --sidebar-accent: 218 55% 13%;
-  --sidebar-accent-foreground: 210 35% 92%;
-  --sidebar-ring: 195 100% 62%;
-  --popover: 222 50% 10%;
-  --popover-foreground: 214 30% 93%;
-  --popover-border: 220 38% 20%;
-  --primary: 195 100% 62%;
-  --primary-foreground: 222 55% 6%;
-  --secondary: 218 58% 16%;
-  --secondary-foreground: 212 30% 91%;
-  --muted: 220 42% 12%;
-  --muted-foreground: 215 18% 58%;
-  --accent: 214 90% 64%;
-  --accent-foreground: 222 55% 6%;
+  --bg-primary: #1c1c1e;
+  --bg-secondary: #232323;
+  --bg-card: #2a2a2a;
+  --bg-hover: #303030;
+  --border: #3a3a3a;
+  --text-primary: #ececec;
+  --text-secondary: #999999;
+  --accent: #4a90e2;
+  --accent-hover: #357abd;
+  --accent-subtle: #1e3a5f;
+
+  /* Semantic aliases keep existing component utilities on the new palette. */
+  --background: 240 3% 11%;
+  --foreground: 0 0% 93%;
+  --card: 0 0% 16%;
+  --card-foreground: 0 0% 93%;
+  --card-border: 0 0% 23%;
+  --sidebar: 0 0% 14%;
+  --sidebar-foreground: 0 0% 60%;
+  --sidebar-border: 0 0% 23%;
+  --sidebar-primary: 212 72% 59%;
+  --sidebar-primary-foreground: 0 0% 100%;
+  --sidebar-accent: 214 52% 25%;
+  --sidebar-accent-foreground: 212 72% 59%;
+  --sidebar-ring: 212 72% 59%;
+  --popover: 0 0% 16%;
+  --popover-foreground: 0 0% 93%;
+  --popover-border: 0 0% 23%;
+  --primary: 212 72% 59%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 0 0% 14%;
+  --secondary-foreground: 0 0% 93%;
+  --muted: 0 0% 14%;
+  --muted-foreground: 0 0% 60%;
+  --accent-foreground: 212 72% 59%;
   --destructive: 0 75% 62%;
-  --destructive-foreground: 222 55% 6%;
-  --input: 220 40% 21%;
-  --ring: 195 100% 62%;
+  --destructive-foreground: 0 0% 100%;
+  --input: 0 0% 16%;
+  --ring: 212 72% 59%;
   --app-font-sans: 'DM Sans', sans-serif;
   --app-font-serif: 'DM Sans', sans-serif;
   --app-font-mono: 'DM Mono', monospace;
@@ -729,13 +738,13 @@ img, video, canvas, svg { max-width: 100%; }
 .ai-assistant-markdown blockquote {
   margin: 0.7rem 0;
   padding: 0.2rem 0 0.2rem 0.9rem;
-  border-left: 3px solid hsl(var(--border));
+  border-left: 3px solid var(--border);
   color: hsl(var(--muted-foreground));
 }
 .ai-assistant-markdown pre {
   margin: 0.7rem 0;
   overflow-x: auto;
-  border: 1px solid hsl(var(--border));
+  border: 1px solid var(--border);
   border-radius: 0.5rem;
   padding: 0.8rem;
   background: hsl(var(--secondary) / 0.45);
@@ -749,7 +758,7 @@ img, video, canvas, svg { max-width: 100%; }
 }
 .ai-assistant-markdown table { display: block; width: 100%; overflow-x: auto; border-collapse: collapse; margin: 0.7rem 0; }
 .ai-assistant-markdown th,
-.ai-assistant-markdown td { border: 1px solid hsl(var(--border)); padding: 0.45rem 0.65rem; text-align: left; }
+.ai-assistant-markdown td { border: 1px solid var(--border); padding: 0.45rem 0.65rem; text-align: left; }
 .ai-assistant-markdown th { font-weight: 700; background: hsl(var(--secondary) / 0.55); }
 .ai-assistant-markdown hr { display: none; }
 .ai-assistant-markdown a { color: hsl(var(--primary)); text-decoration: underline; text-underline-offset: 2px; }
@@ -760,3 +769,61 @@ img, video, canvas, svg { max-width: 100%; }
   margin: 0.75rem 0 !important;
 }
 .ai-assistant-markdown mjx-container { font-size: 1.05em; }
+
+
+/* Re-map Tailwind's common dark-slate and neutral utility colors to the app palette. */
+@theme inline {
+  --color-slate-950: var(--bg-primary);
+  --color-slate-900: var(--bg-secondary);
+  --color-slate-800: var(--bg-card);
+  --color-slate-700: var(--bg-hover);
+  --color-slate-600: var(--border);
+  --color-slate-500: var(--text-secondary);
+  --color-slate-400: var(--text-secondary);
+  --color-slate-300: var(--text-primary);
+  --color-slate-200: var(--text-primary);
+  --color-slate-100: var(--text-primary);
+  --color-gray-950: var(--bg-primary);
+  --color-gray-900: var(--bg-secondary);
+  --color-gray-800: var(--bg-card);
+  --color-gray-700: var(--bg-hover);
+  --color-gray-600: var(--border);
+  --color-gray-500: var(--text-secondary);
+  --color-gray-400: var(--text-secondary);
+  --color-gray-300: var(--text-primary);
+  --color-zinc-950: var(--bg-primary);
+  --color-zinc-900: var(--bg-secondary);
+  --color-zinc-800: var(--bg-card);
+  --color-zinc-700: var(--bg-hover);
+  --color-zinc-600: var(--border);
+  --color-zinc-500: var(--text-secondary);
+  --color-zinc-400: var(--text-secondary);
+  --color-neutral-950: var(--bg-primary);
+  --color-neutral-900: var(--bg-secondary);
+  --color-neutral-800: var(--bg-card);
+  --color-neutral-700: var(--bg-hover);
+  --color-neutral-600: var(--border);
+  --color-neutral-500: var(--text-secondary);
+  --color-neutral-400: var(--text-secondary);
+  --color-blue-600: var(--accent);
+  --color-blue-700: var(--accent-hover);
+  --color-blue-500: var(--accent);
+  --color-blue-400: var(--accent);
+  --color-indigo-600: var(--accent);
+  --color-indigo-700: var(--accent-hover);
+  --color-indigo-500: var(--accent);
+}
+
+@layer base {
+  input, textarea, select {
+    background-color: var(--bg-card);
+    border-color: var(--border);
+    color: var(--text-primary);
+  }
+  input::placeholder, textarea::placeholder {
+    color: var(--text-secondary);
+  }
+  button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
+    outline-color: var(--accent);
+  }
+}
