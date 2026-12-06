@@ -76,6 +76,51 @@ function isTextFile(file: FileForAnnotation) {
   return (file.type.toLowerCase().startsWith('text/') && extension !== 'csv') || ['txt', 'md', 'json', 'log'].includes(extension || '');
 }
 function fileExtension(file: FileForAnnotation) { return file.name.split('.').pop()?.toLowerCase() || ''; }
+
+type RubricCategory = {
+  name?: string;
+  title?: string;
+  category?: string;
+  points?: number | string;
+  pointWeight?: number | string;
+  weight?: number | string;
+  pointsPossible?: number | string;
+  description?: string;
+  criteria?: Array<string | { text?: string; criterion?: string; description?: string; name?: string; points?: number | string }>;
+};
+
+type RubricData = {
+  title: string;
+  categories: RubricCategory[];
+  totalPoints: number | string;
+  assignmentSummary?: string;
+  summary?: string;
+  assignmentDescription?: string;
+  description?: string;
+};
+
+function isRubricData(value: unknown): value is RubricData {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const candidate = value as Record<string, unknown>;
+  return typeof candidate.title === 'string'
+    && candidate.title.trim().length > 0
+    && Array.isArray(candidate.categories)
+    && candidate.totalPoints !== undefined
+    && candidate.totalPoints !== null;
+}
+
+function rubricCategoryName(category: RubricCategory, index: number) {
+  return category.name || category.title || category.category || `Category ${index + 1}`;
+}
+
+function rubricCategoryPoints(category: RubricCategory) {
+  return category.points ?? category.pointWeight ?? category.weight ?? category.pointsPossible;
+}
+
+function rubricCriterionText(criterion: string | { text?: string; criterion?: string; description?: string; name?: string }) {
+  if (typeof criterion === 'string') return criterion;
+  return criterion.text || criterion.criterion || criterion.description || criterion.name || '';
+}
 async function readZipEntriesFromUrl(src: string): Promise<Record<string, string>> {
   const response = await fetch(src);
   if (!response.ok) throw new Error('Could not load this Office document.');
@@ -132,6 +177,7 @@ export default function FileAnnotationViewer({
   const scenesRef = useRef<Record<string, Scene>>({});
   const [pdfCanvases, setPdfCanvases] = useState<HTMLCanvasElement[]>([]);
   const [textContent, setTextContent] = useState('');
+  const [rubricData, setRubricData] = useState<RubricData | null>(null);
   const [documentPages, setDocumentPages] = useState<string[]>([]);
   const [tableRows, setTableRows] = useState<string[][]>([]);
   const [loading, setLoading] = useState(true);
@@ -215,6 +261,7 @@ export default function FileAnnotationViewer({
     const supported = isTextFile(file) || ['docx', 'pptx', 'xlsx', 'csv'].includes(extension);
     setDocumentPages([]);
     setTableRows([]);
+    setRubricData(null);
     if (!supported) { setTextContent(''); return; }
     setTextPageLoading(true);
     void (async () => {
@@ -263,7 +310,11 @@ export default function FileAnnotationViewer({
         if (!response.ok) throw new Error('Could not load the text file.');
         const raw = await response.text();
         let text = raw;
-        if (extension === 'json') text = JSON.stringify(JSON.parse(raw), null, 2);
+        if (extension === 'json') {
+          const parsed = JSON.parse(raw);
+          if (isRubricData(parsed)) setRubricData(parsed);
+          text = JSON.stringify(parsed, null, 2);
+        }
         if (extension === 'csv') {
           const rows = raw.split(/\r?\n/).filter(line => line.length).map(line => {
             const cells: string[] = [];
@@ -502,7 +553,50 @@ export default function FileAnnotationViewer({
               <div className="max-h-[calc(100dvh-180px)] w-[min(1100px,calc(100vw-120px))] overflow-auto p-4 text-black"><table className="w-full border-collapse text-left text-xs"><tbody>{tableRows.map((row, rowIndex) => <tr key={rowIndex} className={rowIndex === 0 ? 'font-semibold' : ''}>{row.map((cell, cellIndex) => <td key={cellIndex} className="border border-zinc-300 px-3 py-2">{cell}</td>)}</tr>)}</tbody></table></div>
               {renderAnnotationLayer('1')}
             </section>}
-            {textFile && <section className="file-annotation-page" onPointerEnter={() => { setActivePageKey('1'); activeApiRef.current = apisRef.current['1'] || null; }}><pre className="m-0 w-full whitespace-pre-wrap break-words p-8 font-mono text-sm text-black">{textContent}</pre>{renderAnnotationLayer('1')}</section>}
+            {rubricData && <section className="file-annotation-page" onPointerEnter={() => { setActivePageKey('1'); activeApiRef.current = apisRef.current['1'] || null; }}>
+              <article className="min-h-[360px] w-[min(900px,calc(100vw-120px))] space-y-6 bg-background p-6 text-foreground sm:p-10">
+                <header className="border-b border-border pb-5">
+                  <p className="text-xs font-semibold uppercase tracking-[.16em] text-primary">Assessment rubric</p>
+                  <h1 className="mt-2 font-serif text-3xl font-semibold tracking-tight">{rubricData.title}</h1>
+                  {(rubricData.assignmentSummary || rubricData.summary || rubricData.assignmentDescription || rubricData.description) && (
+                    <p className="mt-3 max-w-3xl text-sm leading-6 text-muted-foreground">
+                      {rubricData.assignmentSummary || rubricData.summary || rubricData.assignmentDescription || rubricData.description}
+                    </p>
+                  )}
+                  <div className="mt-5 inline-flex items-baseline gap-2 rounded-lg border border-primary/20 bg-primary/10 px-4 py-2.5">
+                    <span className="text-xs font-medium text-muted-foreground">Total points</span>
+                    <span className="text-2xl font-semibold tabular-nums text-primary">{rubricData.totalPoints}</span>
+                  </div>
+                </header>
+                <div className="space-y-4">
+                  {rubricData.categories.map((category, index) => {
+                    const points = rubricCategoryPoints(category);
+                    const criteria = Array.isArray(category.criteria) ? category.criteria : [];
+                    return (
+                      <section key={index} className="rounded-xl border border-border bg-card p-5 shadow-sm">
+                        <div className="flex flex-wrap items-baseline justify-between gap-2">
+                          <h2 className="text-lg font-semibold">{rubricCategoryName(category, index)}</h2>
+                          {points !== undefined && points !== null && <span className="rounded-full bg-secondary px-3 py-1 text-sm font-semibold tabular-nums text-foreground">{points} pts</span>}
+                        </div>
+                        {category.description && <p className="mt-2 text-sm leading-6 text-muted-foreground">{category.description}</p>}
+                        {criteria.length > 0 && (
+                          <ul className="mt-4 list-disc space-y-2 pl-5 text-sm leading-6 text-foreground marker:text-primary">
+                            {criteria.map((criterion, criterionIndex) => {
+                              const text = rubricCriterionText(criterion);
+                              if (!text) return null;
+                              const criterionPoints = typeof criterion === 'object' ? criterion.points : undefined;
+                              return <li key={criterionIndex}>{text}{criterionPoints !== undefined && <span className="ml-2 text-xs font-medium text-muted-foreground">({criterionPoints} pts)</span>}</li>;
+                            })}
+                          </ul>
+                        )}
+                      </section>
+                    );
+                  })}
+                </div>
+              </article>
+              {renderAnnotationLayer('1')}
+            </section>}
+            {textFile && !rubricData && <section className="file-annotation-page" onPointerEnter={() => { setActivePageKey('1'); activeApiRef.current = apisRef.current['1'] || null; }}><pre className="m-0 w-full whitespace-pre-wrap break-words p-8 font-mono text-sm text-black">{textContent}</pre>{renderAnnotationLayer('1')}</section>}
             {!pdf && !image && !textFile && !slideFile && !tableFile && <section className="file-annotation-page" onPointerEnter={() => { setActivePageKey('1'); activeApiRef.current = apisRef.current['1'] || null; }}>
               <div className="flex min-h-[360px] w-[min(900px,calc(100vw-120px))] items-center justify-center bg-white p-8 text-center text-sm text-zinc-700">
                 <div><p className="font-semibold">{file.name}</p><p className="mt-2">Preview not available for this file type</p></div>
