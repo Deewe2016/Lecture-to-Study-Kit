@@ -4,6 +4,8 @@ import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { FileText, FolderOpen, Loader2, Maximize2, Minimize2, MessageSquare, Save, Send, Upload, X } from 'lucide-react';
 import { authenticatedFetch, getAccessToken, getStoredUser } from '@/lib/auth';
+import { Marked } from 'marked';
+import DOMPurify from 'dompurify';
 
 type FileRow = { id: string; name: string; storage_path: string; size: number; type: string; created_at: string };
 type DocumentRow = { id: string; title: string; content: unknown; updated_at: string };
@@ -18,52 +20,84 @@ const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL || '').replace(/\/$/, ''
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
 
-function toPlainText(value: string): string {
-  let text = value
-    .replace(/```[a-zA-Z0-9_-]*\s*([\s\S]*?)```/g, '$1')
-    .replace(/\\\[|\\\]|\\\(|\\\)/g, '')
-    .replace(/\\begin\{[^}]+\}|\\end\{[^}]+\}/g, '')
-    .replace(/\\(?:displaystyle|textstyle|left|right|quad|qquad)/g, ' ')
-    .replace(/\\[,;!]/g, ' ')
-    .replace(/\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, '$1/$2')
-    .replace(/\\sqrt\s*\{([^{}]*)\}/g, '√($1)')
-    .replace(/\\text\s*\{([^{}]*)\}/g, '$1')
-    .replace(/\\([a-zA-Z]+)/g, (match, command: string) => {
-      const symbols: Record<string, string> = {
-        alpha: 'alpha', beta: 'beta', gamma: 'gamma', delta: 'delta', theta: 'theta',
-        lambda: 'lambda', mu: 'mu', pi: 'pi', sigma: 'sigma', omega: 'omega',
-        times: '×', cdot: '·', div: '÷', pm: '±', le: '≤', leq: '≤',
-        ge: '≥', geq: '≥', neq: '≠', approx: '≈', infty: 'infinity',
-        sum: 'sum', prod: 'product', int: 'integral'
-      };
-      return symbols[command] || command;
-    })
-    .replace(/\\([{}%$#&_])/g, '$1')
-    .replace(/\\/g, '')
-    .replace(/\$\$?([\s\S]*?)\$\$?/g, '$1')
-    .replace(/!?\[([^\]]+)\]\((?:[^()]|\([^()]*\))*\)/g, '$1')
-    .replace(/<((?:https?:\/\/)[^>]+)>/g, '$1')
-    .replace(/^\s{0,3}#{1,6}\s*/gm, '')
-    .replace(/^\s*[-*+]\s+/gm, '')
-    .replace(/^\s*\d+[.)]\s+/gm, '')
-    .replace(/^\s*>\s?/gm, '')
-    .replace(/^\s*\|\s*/gm, '')
-    .replace(/\s*\|\s*/g, ' ')
-    .replace(/\*\*([^*]+)\*\*/g, '$1')
-    .replace(/__([^_]+)__/g, '$1')
-    .replace(/(?<!\*)\*([^*]+)\*(?!\*)/g, '$1')
-    .replace(/(?<!_)_([^_]+)_(?!_)/g, '$1')
-    .replace(/`([^\`]+)`/g, '$1')
-    .replace(/~~([^~]+)~~/g, '$1')
-    .replace(/\\?\^\{([^{}]+)\}/g, '^$1')
-    .replace(/\\?_\{([^{}]+)\}/g, '_$1')
-    .replace(/\\?\^/g, '^')
-    .replace(/\\?_/g, '_')
-    .replace(/[{}]/g, '')
-    .replace(/[ \t]+/g, ' ')
-    .replace(/\n[ \t]+/g, '\n')
-    .replace(/\n{3,}/g, '\n\n');
-  return text.trim();
+const markdownParser = new Marked({ gfm: true });
+markdownParser.use({
+  renderer: {
+    hr() {
+      return '';
+    },
+  },
+});
+
+type MathJaxApi = {
+  startup?: { promise?: Promise<void> };
+  typesetPromise?: (elements?: HTMLElement[]) => Promise<void>;
+  typesetClear?: (elements?: HTMLElement[]) => void;
+};
+
+let mathJaxLoadPromise: Promise<void> | null = null;
+
+function loadMathJax(): Promise<void> {
+  const mathJaxWindow = window as Window & { MathJax?: MathJaxApi & Record<string, unknown> };
+  if (mathJaxWindow.MathJax?.typesetPromise) return Promise.resolve();
+  if (mathJaxLoadPromise) return mathJaxLoadPromise;
+
+  mathJaxWindow.MathJax = {
+    tex: {
+      inlineMath: [['$', '$'], ['\\\\(', '\\\\)']],
+      displayMath: [['$$', '$$'], ['\\\\[', '\\\\]']],
+      processEscapes: true,
+    },
+    options: {
+      skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'],
+    },
+    startup: { typeset: false },
+  } as MathJaxApi & Record<string, unknown>;
+
+  mathJaxLoadPromise = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js';
+    script.async = true;
+    script.onload = () => {
+      const mathJax = mathJaxWindow.MathJax;
+      Promise.resolve(mathJax?.startup?.promise).then(() => resolve()).catch(reject);
+    };
+    script.onerror = () => {
+      mathJaxLoadPromise = null;
+      reject(new Error('MathJax could not be loaded.'));
+    };
+    document.head.appendChild(script);
+  });
+
+  return mathJaxLoadPromise;
+}
+
+function AssistantMarkdown({ content }: { content: string }) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const html = DOMPurify.sanitize(markdownParser.parse(content) as string);
+
+  useEffect(() => {
+    let active = true;
+    const container = containerRef.current;
+    if (!container) return;
+
+    loadMathJax()
+      .then(() => {
+        if (!active || !containerRef.current) return;
+        const mathJax = (window as Window & { MathJax?: MathJaxApi }).MathJax;
+        mathJax?.typesetClear?.([containerRef.current]);
+        return mathJax?.typesetPromise?.([containerRef.current]);
+      })
+      .catch(error => console.error('Ask AI MathJax rendering failed:', error));
+
+    return () => {
+      active = false;
+      const mathJax = (window as Window & { MathJax?: MathJaxApi }).MathJax;
+      if (containerRef.current) mathJax?.typesetClear?.([containerRef.current]);
+    };
+  }, [html]);
+
+  return <div ref={containerRef} className="ai-assistant-markdown" dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
 function flattenDocument(value: unknown): string {
@@ -384,7 +418,7 @@ export default function AiAssistantPage() {
         messages: history.slice(-12),
         profile: { age: user?.age ?? null, grade: user?.grade || 'Not provided' },
       });
-      setChatMessages(current => [...current, { role: 'assistant', content: toPlainText(String(data.answer || 'I can only help with study-related questions.')) }]);
+      setChatMessages(current => [...current, { role: 'assistant', content: String(data.answer || 'I can only help with study-related questions.') }]);
     } catch (e) {
       console.error('Ask AI request failed:', e, {
         endpoint: '/api/ai-assistant',
@@ -395,7 +429,7 @@ export default function AiAssistantPage() {
         },
       });
       const errorMessage = e instanceof Error ? e.message : String(e);
-      setChatMessages(current => [...current, { role: 'assistant', content: toPlainText(`Ask AI error: ${errorMessage || 'Unknown error. Check the browser console for details.'}`) }]);
+      setChatMessages(current => [...current, { role: 'assistant', content: `Ask AI error: ${errorMessage || 'Unknown error. Check the browser console for details.'}` }]);
     } finally {
       setChatBusy(false);
     }
@@ -482,12 +516,17 @@ export default function AiAssistantPage() {
 
       <section className="flex min-h-[420px] flex-col rounded-xl border border-border bg-card p-5 shadow-sm sm:p-6">
         <div className="flex items-center gap-3 border-b border-border pb-4"><div className="flex h-9 w-9 items-center justify-center rounded-lg bg-secondary"><MessageSquare size={18} /></div><div><h2 className="text-lg font-semibold">Ask AI</h2><p className="mt-0.5 text-xs text-muted-foreground">Study-related explanations, writing guidance, practice, and study strategies.</p></div></div>
-        <div className="flex-1 space-y-6 overflow-y-auto py-5">
+        <div className="flex-1 space-y-4 overflow-y-auto py-5">
           {chatMessages.length === 0 && <p className="text-sm text-muted-foreground">Ask about a concept, get feedback on an essay plan, create practice questions, or build a study strategy.</p>}
-          {chatMessages.map((message, index) => <article key={index} className="space-y-1">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{message.role === 'user' ? 'You' : 'Flexus'}</p>
-            <p className="whitespace-pre-wrap text-sm leading-7 text-foreground">{toPlainText(message.content)}</p>
-          </article>)}
+          {chatMessages.map((message, index) => message.role === 'user' ? (
+            <div key={index} className="ml-auto w-fit max-w-[85%] rounded-xl bg-primary px-4 py-3 text-[15px] leading-6 text-primary-foreground">
+              <p className="whitespace-pre-wrap">{message.content}</p>
+            </div>
+          ) : (
+            <article key={index} className="min-w-0">
+              <AssistantMarkdown content={message.content} />
+            </article>
+          ))}
           {chatBusy && <p className="text-sm text-muted-foreground">Thinking…</p>}
         </div>
         <form onSubmit={sendChat} className="mt-2 flex items-end gap-2 border-t border-border pt-4">
