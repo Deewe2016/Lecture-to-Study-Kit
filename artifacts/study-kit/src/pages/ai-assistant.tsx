@@ -508,7 +508,7 @@ export default function AiAssistantPage() {
   };
 
   return (
-    <main ref={assistantPageRef} className={`workspace-main mx-auto w-full space-y-6 px-5 py-8 md:px-8 ${isFullscreen ? 'fixed inset-0 z-[100] h-dvh max-w-none overflow-y-auto bg-background' : 'max-w-5xl'}`}>
+    <main ref={assistantPageRef} className={`workspace-main mx-0 min-h-dvh w-full max-w-none space-y-6 px-5 py-6 md:px-8 ${isFullscreen ? 'fixed inset-0 z-[100] h-dvh overflow-y-auto bg-background' : ''}`}>
       <header className="flex items-start justify-between gap-4">
         <div>
           <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">Flexus workspace</p>
