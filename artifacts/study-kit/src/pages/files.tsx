@@ -871,12 +871,14 @@ function PdfPreview({ src, name, onRefreshSignedUrl }: { src: string; name: stri
 }
 
 function FileViewer({ file, src, onClose, onAnnotationSaved }: { file: FileRow; src: string; onClose: () => void; onAnnotationSaved: (fileId: string) => void }) {
-  const isPdf = file.type.includes('pdf') || /\.pdf$/i.test(file.name);
-  const isImage = file.type.startsWith('image/');
-  const isText = file.type.startsWith('text/') || /\.(txt|md|csv|log)$/i.test(file.name);
-  const isVideo = file.type.startsWith('video/');
+  const extension = file.name.split('.').pop()?.toLowerCase() || '';
+  const isPdf = file.type.includes('pdf') || extension === 'pdf';
+  const isImage = file.type.startsWith('image/') || ['png', 'jpg', 'jpeg'].includes(extension);
+  const isText = file.type.startsWith('text/') || ['txt', 'md', 'csv', 'json'].includes(extension);
+  const isOfficeDocument = ['docx', 'pptx', 'xlsx'].includes(extension);
+  const isVideo = file.type.startsWith('video/') || extension === 'mp4';
 
-  if (isPdf || isImage || isText) {
+  if (isPdf || isImage || isText || isOfficeDocument) {
     return <FileAnnotationViewer file={file} src={src} onBack={onClose} onSaved={onAnnotationSaved} />;
   }
 
@@ -2132,7 +2134,7 @@ export default function FilesPage() {
             <button type="button" onClick={() => { setDialog({kind:'folder'}); setDialogValue(''); setNewMenuOpen(false); }} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm hover:bg-secondary"><Folder size={16} className="text-muted-foreground" /> New Folder</button>
             <button type="button" onClick={() => void createDocument()} disabled={busy} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm hover:bg-secondary disabled:opacity-50"><FileText size={16} className="text-muted-foreground" /> New Document</button>
             <button type="button" onClick={() => void createWhiteboard()} disabled={busy} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm hover:bg-secondary disabled:opacity-50"><Pencil size={16} className="text-muted-foreground" /> New Whiteboard</button>
-            <label className="flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm hover:bg-secondary"><UploadCloud size={16} className="shrink-0" /> Upload File<input type="file" className="hidden" disabled={busy} onChange={e => { const f=e.target.files?.[0]; if(f) void upload(f); e.currentTarget.value=''; }}/></label>
+            <label className="flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm hover:bg-secondary"><UploadCloud size={16} className="shrink-0" /> Upload File<input type="file" accept=".pdf,.docx,.pptx,.xlsx,.txt,.md,.json,.csv,.png,.jpg,.jpeg,.mp4" className="hidden" disabled={busy} onChange={e => { const f=e.target.files?.[0]; if(f) void upload(f); e.currentTarget.value=''; }}/></label>
           </div>}
         </div>
       </div>
