@@ -336,6 +336,9 @@ export default function AiAssistantPage() {
   const [gradeResult, setGradeResult] = useState<GradeResult | null>(null);
   const [gradeCompletedAt, setGradeCompletedAt] = useState('');
   const [reportAssignmentName, setReportAssignmentName] = useState('');
+  const [fileChatInput, setFileChatInput] = useState('');
+  const [fileChatMessages, setFileChatMessages] = useState<ChatMessage[]>([]);
+  const [fileChatBusy, setFileChatBusy] = useState(false);
   const [chatInput, setChatInput] = useState('');
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatBusy, setChatBusy] = useState(false);
@@ -470,8 +473,10 @@ export default function AiAssistantPage() {
       setRubric(null);
       setGradeResult(null);
       setGradeCompletedAt('');
+      setFileChatMessages([]);
+      setFileChatInput('');
       setLibraryOpen(false);
-      setNotice('File loaded. Generate a rubric to review it before grading.');
+      setNotice('File loaded. Ask a question about it, or ask me to grade it.');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not read that file.');
     } finally {
@@ -501,7 +506,9 @@ export default function AiAssistantPage() {
       setRubric(null);
       setGradeResult(null);
       setGradeCompletedAt('');
-      setNotice('File loaded. Generate a rubric to review it before grading.');
+      setFileChatMessages([]);
+      setFileChatInput('');
+      setNotice('File loaded. Ask a question about it, or ask me to grade it.');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not read this file.');
     } finally {
@@ -523,9 +530,11 @@ export default function AiAssistantPage() {
         profile: { age: user.age ?? null, grade: user.grade || 'Not provided' },
       });
       setRubric(data.rubric as Rubric);
-      setNotice('Review the rubric below. You can save it or use it to grade this file.');
+      setNotice('Rubric ready. Review it, then select Grade This when you are ready.');
+      return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not generate a rubric.');
+      return false;
     } finally {
       setBusy(false);
     }
@@ -613,11 +622,58 @@ export default function AiAssistantPage() {
       const data = await apiRequest('grade', { content: sourceImageDataUrl ? '[Image attachment: ' + sourceName + ']' : contentWithAnnotations(), ...(sourceImageDataUrl ? { imageDataUrl: sourceImageDataUrl } : {}), fileName: sourceName, rubric, profile: { age: user?.age ?? null, grade: user?.grade || 'Not provided' } });
       setGradeResult(data.result as GradeResult);
       setGradeCompletedAt(new Date().toISOString());
-      setNotice('Grading is complete. Review the feedback and targeted hints below.');
+      setNotice('Grading is complete. Review the score and feedback below.');
+      setFileChatMessages(current => [...current, { role: 'assistant', content: 'Grading is complete. Your score, feedback, and next steps are shown below.' }]);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not grade this file.');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const sendFileChat = async (event: FormEvent) => {
+    event.preventDefault();
+    const question = fileChatInput.trim();
+    if (!question || fileChatBusy || !sourceName) return;
+
+    const history = [...fileChatMessages, { role: 'user' as const, content: question }];
+    setFileChatMessages(history);
+    setFileChatInput('');
+    setFileChatBusy(true);
+    setError('');
+    setNotice('');
+
+    const asksForGrading = /\\b(?:grade|evaluate|assess|mark)\\s+(?:this|it|my work|my assignment|my essay|my submission|the work|the assignment|the essay|this work|this assignment)\\b/i.test(question)
+      || /^(?:please\\s+)?(?:grade|evaluate|assess|mark)\\s+(?:this|it|my work|my assignment|my essay|my submission)(?:[?.!]|$)/i.test(question);
+
+    if (asksForGrading) {
+      setFileChatMessages(current => [...current, { role: 'assistant', content: 'I’ll prepare an age-appropriate rubric for this file first. You can review it before choosing Grade This.' }]);
+      try {
+        await generateRubric();
+      } finally {
+        setFileChatBusy(false);
+      }
+      return;
+    }
+
+    try {
+      const fileContext = sourceImageDataUrl
+        ? '[An image file named ' + sourceName + ' is attached. The current file-chat endpoint can use extracted text but does not receive image pixels.]'
+        : 'File: ' + sourceName + '\\n\\nFile content and saved annotations:\\n' + contentWithAnnotations().slice(0, 4500);
+      const requestMessages = [
+        ...history.slice(-12, -1),
+        { role: 'user' as const, content: question + '\\n\\nUse this uploaded file as the context for the question.\\n' + fileContext },
+      ].slice(-12);
+      const data = await apiRequest('ask', {
+        messages: requestMessages,
+        profile: { age: user?.age ?? null, grade: user?.grade || 'Not provided' },
+      });
+      setFileChatMessages(current => [...current, { role: 'assistant', content: String(data.answer || 'I can only help with study-related questions.') }]);
+    } catch (e) {
+      const errorMessage = e instanceof Error ? e.message : String(e);
+      setFileChatMessages(current => [...current, { role: 'assistant', content: 'I could not answer that file question: ' + (errorMessage || 'Unknown error.') }]);
+    } finally {
+      setFileChatBusy(false);
     }
   };
 
@@ -686,6 +742,7 @@ export default function AiAssistantPage() {
         setRubric(report.rubric as Rubric);
         setGradeResult(report.grade as GradeResult);
         setGradeCompletedAt(String(report.gradedAt || ''));
+        setFileChatMessages([{ role: 'assistant', content: 'This saved Grade Report is loaded with its original assignment, rubric, and result. You can ask follow-up study questions about the assignment below.' }]);
         setNotice('Grade Report loaded from Files. No regrading is needed.');
       } catch (loadError) {
         if (active) setError(loadError instanceof Error ? loadError.message : 'Could not load this Grade Report.');
@@ -718,67 +775,125 @@ export default function AiAssistantPage() {
       )}
 
       <section className="rounded-xl border border-border bg-card p-5 shadow-sm sm:p-6">
-        {reportAssignmentName && <div className="mb-4 rounded-lg border border-primary/25 bg-primary/5 px-4 py-3"><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Grade Report</p><p className="mt-1 text-base font-semibold">{reportAssignmentName}</p></div>}
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="text-lg font-semibold">Grading</h2>
-            <p className="mt-1 text-sm text-muted-foreground">Choose an assignment file to create a rubric and evaluate the work.</p>
+            <h2 className="text-lg font-semibold">File Chat</h2>
+            <p className="mt-1 text-sm text-muted-foreground">Attach a file to ask questions, get explanations, or request a grade.</p>
           </div>
           <div className="text-right text-xs text-muted-foreground">{user?.age ? 'Age ' + user.age : 'Age not set'} · {user?.grade || 'Grade not set'}</div>
         </div>
+
         <div className="mt-5 rounded-lg border border-dashed border-border bg-background/70 p-5">
           <div className="flex flex-wrap items-center gap-3">
-            <button type="button" onClick={() => fileInputRef.current?.click()} disabled={busy} className="focus-ring inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-50"><Upload size={16} /> Upload from computer</button>
-            <button type="button" onClick={() => void loadLibrary()} disabled={busy || loadingLibrary} className="focus-ring inline-flex h-10 items-center gap-2 rounded-lg border border-border bg-card px-4 text-sm font-medium hover:bg-secondary disabled:opacity-50">{loadingLibrary ? <Loader2 className="animate-spin" size={16} /> : <FolderOpen size={16} />} Choose from Files</button>
+            <button type="button" onClick={() => fileInputRef.current?.click()} disabled={busy || fileChatBusy} className="focus-ring inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-50"><Upload size={16} /> Upload from computer</button>
+            <button type="button" onClick={() => void loadLibrary()} disabled={busy || fileChatBusy || loadingLibrary} className="focus-ring inline-flex h-10 items-center gap-2 rounded-lg border border-border bg-card px-4 text-sm font-medium hover:bg-secondary disabled:opacity-50">{loadingLibrary ? <Loader2 className="animate-spin" size={16} /> : <FolderOpen size={16} />} Choose from Files</button>
             <input ref={fileInputRef} type="file" accept=".pdf,.docx,.pptx,.xlsx,.txt,.md,.json,.csv,.png,.jpg,.jpeg" className="hidden" onChange={chooseUpload} />
           </div>
           <p className="mt-3 text-xs text-muted-foreground">Supported: PDF, DOCX, PPTX, XLSX, TXT, MD, JSON, CSV, PNG, JPG, and JPEG. MP4 is preview-only.</p>
-          {sourceName && <div className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2.5"><div className="flex min-w-0 items-center gap-2 text-sm"><FileText size={16} className="shrink-0 text-muted-foreground" /><span className="truncate">{sourceName}</span><span className="shrink-0 text-xs text-muted-foreground">{sourceText.length.toLocaleString()} characters</span></div><button type="button" aria-label="Remove selected file" onClick={() => { setSourceText(''); setSourceImageDataUrl(''); setSourceName(''); setAnnotationContext(''); setRubric(null); setGradeResult(null); }} className="rounded p-1 text-muted-foreground hover:bg-secondary hover:text-foreground"><X size={16} /></button></div>}
+          {sourceName ? (
+            <div className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2.5">
+              <div className="flex min-w-0 items-center gap-2 text-sm">
+                <FileText size={16} className="shrink-0 text-muted-foreground" />
+                <span className="truncate font-medium">{sourceName}</span>
+                {!sourceImageDataUrl && <span className="shrink-0 text-xs text-muted-foreground">{sourceText.length.toLocaleString()} characters</span>}
+                {annotationContext && <span className="shrink-0 text-xs text-muted-foreground">Annotations included</span>}
+              </div>
+              <button type="button" aria-label="Remove selected file" onClick={() => {
+                setSourceText('');
+                setSourceImageDataUrl('');
+                setSourceName('');
+                setAnnotationContext('');
+                setRubric(null);
+                setGradeResult(null);
+                setGradeCompletedAt('');
+                setReportAssignmentName('');
+                setFileChatMessages([]);
+                setFileChatInput('');
+                setNotice('');
+                setError('');
+              }} className="rounded p-1 text-muted-foreground hover:bg-secondary hover:text-foreground"><X size={16} /></button>
+            </div>
+          ) : (
+            <p className="mt-4 text-sm text-muted-foreground">No file attached yet. Choose a file to start a file-based conversation.</p>
+          )}
         </div>
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <button type="button" onClick={() => void generateRubric()} disabled={(!sourceText.trim() && !sourceImageDataUrl) || busy} className="focus-ring h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">{busy ? 'Working…' : 'Generate Rubric'}</button>
-          {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
-        </div>
+
+        {notice && <p role="status" className="mt-3 text-sm text-muted-foreground">{notice}</p>}
         {error && <p role="alert" className="mt-3 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
 
-        {rubric && <div className="mt-6 border-t border-border pt-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div><h3 className="text-base font-semibold">{rubric.title}</h3><p className="mt-1 text-xs text-muted-foreground">{rubric.assignmentSummary}</p></div>
-            <div className="text-sm font-medium tabular-nums">{rubric.totalPoints} points</div>
+        <div className="mt-5 flex min-h-[220px] flex-col border-t border-border pt-5">
+          <div className="flex-1 space-y-4">
+            {fileChatMessages.length === 0 && (
+              <div className="rounded-lg bg-secondary/35 p-4 text-sm text-muted-foreground">
+                {sourceName
+                  ? 'Ask anything about the attached file. Try “Help me with question 3,” “Summarize this,” or “Grade this.”'
+                  : 'After you attach a file, your questions and the assistant’s answers will appear here. Grading starts only when you explicitly ask for it.'}
+              </div>
+            )}
+            {fileChatMessages.map((message, index) => message.role === 'user' ? (
+              <div key={index} className="ml-auto w-fit max-w-[85%] rounded-xl bg-primary px-4 py-3 text-[15px] leading-6 text-primary-foreground">
+                <p className="whitespace-pre-wrap">{message.content}</p>
+              </div>
+            ) : (
+              <article key={index} className="min-w-0">
+                <AssistantMarkdown content={message.content} />
+              </article>
+            ))}
+            {fileChatBusy && <p className="text-sm text-muted-foreground">Thinking…</p>}
           </div>
-          <div className="mt-4 space-y-3">
-            {rubric.categories.map((category, index) => <article key={category.name + index} className="rounded-lg border border-border p-4">
-              <div className="flex items-center justify-between gap-3"><h4 className="font-medium">{category.name}</h4><span className="text-xs text-muted-foreground">{category.weight}%</span></div>
-              <p className="mt-1 text-sm text-muted-foreground">{category.description}</p>
-              <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">{category.criteria.map((criterion, criterionIndex) => <li key={criterionIndex}>{criterion}</li>)}</ul>
-            </article>)}
-          </div>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <button type="button" onClick={() => void saveToFiles('rubric')} disabled={saving !== null} className="focus-ring inline-flex h-10 items-center gap-2 rounded-lg border border-border px-4 text-sm font-medium hover:bg-secondary disabled:opacity-50"><Save size={15} /> {saving === 'rubric' ? 'Saving…' : 'Save Rubric to Files'}</button>
-            <button type="button" onClick={() => void gradeThis()} disabled={busy} className="focus-ring h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">{busy ? 'Grading…' : 'Grade This'}</button>
-          </div>
-        </div>}
 
-        {gradeResult && <div className="mt-6 border-t border-border pt-5">
-          <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Overall result</p><div className="mt-1 flex items-baseline gap-2"><span className="text-3xl font-semibold tabular-nums">{gradeResult.score}%</span><span className="text-lg font-medium text-muted-foreground">{gradeResult.grade}</span></div></div><p className="max-w-xl text-sm text-muted-foreground">{gradeResult.summary}</p></div>
-          <div className="mt-4 space-y-3">
-            {gradeResult.categories.map((category, index) => <article key={category.name + index} className="rounded-lg border border-border p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-medium">{category.name}</h4><span className="text-sm font-semibold tabular-nums">{category.score}/{category.maxScore}</span></div>
-              <p className="mt-2 text-sm text-muted-foreground">{category.feedback}</p>
-              {category.status && <p className="mt-2 text-xs font-medium text-muted-foreground">Status: {category.status}</p>}
-            </article>)}
-          </div>
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            <div className="rounded-lg bg-secondary/40 p-4"><h4 className="text-sm font-semibold">Strengths</h4><ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted-foreground">{gradeResult.strengths.map((item, index) => <li key={index}>{item}</li>)}</ul></div>
-            <div className="rounded-lg bg-secondary/40 p-4"><h4 className="text-sm font-semibold">Next steps</h4><ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted-foreground">{gradeResult.nextSteps.map((item, index) => <li key={index}>{item}</li>)}</ul></div>
-          </div>
-          {gradeResult.targetedHints?.length > 0 && <div className="mt-4 rounded-lg border border-primary/30 p-4"><h4 className="text-sm font-semibold">Targeted hints</h4><p className="mt-1 text-xs text-muted-foreground">Use these prompts to improve your work. They guide your next step without giving away a full answer.</p><ul className="mt-2 list-disc space-y-1 pl-5 text-sm">{gradeResult.targetedHints.map((hint, index) => <li key={index}>{hint}</li>)}</ul></div>}
-          <button type="button" onClick={() => void saveToFiles('grade')} disabled={saving !== null} className="focus-ring mt-4 inline-flex h-10 items-center gap-2 rounded-lg border border-border px-4 text-sm font-medium hover:bg-secondary disabled:opacity-50"><Save size={15} /> {saving === 'grade' ? 'Saving…' : 'Save Grade Report'}</button>
-        </div>}
+          {rubric && (
+            <div className="mt-6 border-t border-border pt-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div><h3 className="text-base font-semibold">{rubric.title}</h3><p className="mt-1 text-xs text-muted-foreground">{rubric.assignmentSummary}</p></div>
+                <div className="text-sm font-medium tabular-nums">{rubric.totalPoints} points</div>
+              </div>
+              <div className="mt-4 space-y-3">
+                {rubric.categories.map((category, index) => <article key={category.name + index} className="rounded-lg border border-border p-4">
+                  <div className="flex items-center justify-between gap-3"><h4 className="font-medium">{category.name}</h4><span className="text-xs text-muted-foreground">{category.weight}%</span></div>
+                  <p className="mt-1 text-sm text-muted-foreground">{category.description}</p>
+                  <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">{category.criteria.map((criterion, criterionIndex) => <li key={criterionIndex}>{criterion}</li>)}</ul>
+                </article>)}
+              </div>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button type="button" onClick={() => void saveToFiles('rubric')} disabled={saving !== null} className="focus-ring inline-flex h-10 items-center gap-2 rounded-lg border border-border px-4 text-sm font-medium hover:bg-secondary disabled:opacity-50"><Save size={15} /> {saving === 'rubric' ? 'Saving…' : 'Save Rubric to Files'}</button>
+                <button type="button" onClick={() => void gradeThis()} disabled={busy || fileChatBusy} className="focus-ring h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">{busy ? 'Grading…' : 'Grade This'}</button>
+              </div>
+            </div>
+          )}
+
+          {gradeResult && <div className="mt-6 border-t border-border pt-5">
+            <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Overall result</p><div className="mt-1 flex items-baseline gap-2"><span className="text-3xl font-semibold tabular-nums">{gradeResult.score}%</span><span className="text-lg font-medium text-muted-foreground">{gradeResult.grade}</span></div></div><p className="max-w-xl text-sm text-muted-foreground">{gradeResult.summary}</p></div>
+            <div className="mt-4 space-y-3">
+              {gradeResult.categories.map((category, index) => <article key={category.name + index} className="rounded-lg border border-border p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-medium">{category.name}</h4><span className="text-sm font-semibold tabular-nums">{category.score}/{category.maxScore}</span></div>
+                <p className="mt-2 text-sm text-muted-foreground">{category.feedback}</p>
+                {category.status && <p className="mt-2 text-xs font-medium text-muted-foreground">Status: {category.status}</p>}
+              </article>)}
+            </div>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <div className="rounded-lg bg-secondary/40 p-4"><h4 className="text-sm font-semibold">Strengths</h4><ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted-foreground">{gradeResult.strengths.map((item, index) => <li key={index}>{item}</li>)}</ul></div>
+              <div className="rounded-lg bg-secondary/40 p-4"><h4 className="text-sm font-semibold">Next steps</h4><ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted-foreground">{gradeResult.nextSteps.map((item, index) => <li key={index}>{item}</li>)}</ul></div>
+            </div>
+            {gradeResult.targetedHints?.length > 0 && <div className="mt-4 rounded-lg border border-primary/30 p-4"><h4 className="text-sm font-semibold">Targeted hints</h4><p className="mt-1 text-xs text-muted-foreground">Use these prompts to improve your work. They guide your next step without giving away a full answer.</p><ul className="mt-2 list-disc space-y-1 pl-5 text-sm">{gradeResult.targetedHints.map((hint, index) => <li key={index}>{hint}</li>)}</ul></div>}
+            <button type="button" onClick={() => void saveToFiles('grade')} disabled={saving !== null} className="focus-ring mt-4 inline-flex h-10 items-center gap-2 rounded-lg border border-border px-4 text-sm font-medium hover:bg-secondary disabled:opacity-50"><Save size={15} /> {saving === 'grade' ? 'Saving…' : 'Save Grade Report'}</button>
+          </div>}
+        </div>
+
+        <form onSubmit={sendFileChat} className="mt-5 flex items-end gap-2 border-t border-border pt-4">
+          <textarea value={fileChatInput} onChange={event => setFileChatInput(event.target.value)} rows={2} disabled={!sourceName || fileChatBusy || busy} placeholder={sourceName ? "Ask anything about this file… (try “Grade this”)" : "Attach a file to start a conversation…"} className="focus-ring min-h-11 flex-1 resize-y rounded-lg border border-input bg-background px-3 py-2.5 text-sm outline-none disabled:opacity-60" />
+          <button type="submit" disabled={!sourceName || !fileChatInput.trim() || fileChatBusy || busy} aria-label="Send file question" className="focus-ring inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground disabled:opacity-50"><Send size={17} /></button>
+        </form>
       </section>
 
-      <section className="flex min-h-[420px] flex-col rounded-xl border border-border bg-card p-5 shadow-sm sm:p-6">
-        <div className="flex items-center gap-3 border-b border-border pb-4"><div className="flex h-9 w-9 items-center justify-center rounded-lg bg-secondary"><MessageSquare size={18} /></div><div><h2 className="text-lg font-semibold">Ask AI</h2><p className="mt-0.5 text-xs text-muted-foreground">Study-related explanations, writing guidance, practice, and study strategies.</p></div></div>
+      <div className="flex items-center gap-4 py-1" aria-hidden="true">
+        <div className="h-px flex-1 bg-border" />
+        <span className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">General Study Assistant</span>
+        <div className="h-px flex-1 bg-border" />
+      </div>
+
+      <section className="flex min-h-[320px] flex-col rounded-xl border border-border bg-card p-5 shadow-sm sm:p-6">
+        <div className="flex items-center gap-3 border-b border-border pb-4"><div className="flex h-9 w-9 items-center justify-center rounded-lg bg-secondary"><MessageSquare size={18} /></div><div><h2 className="text-lg font-semibold">General Study Assistant</h2><p className="mt-0.5 text-xs text-muted-foreground">Study-related explanations, writing guidance, practice, and study strategies. No file is attached to this chat.</p></div></div>
         <div className="flex-1 space-y-4 overflow-y-auto py-5">
           {chatMessages.length === 0 && <p className="text-sm text-muted-foreground">Ask about a concept, get feedback on an essay plan, create practice questions, or build a study strategy.</p>}
           {chatMessages.map((message, index) => message.role === 'user' ? (
