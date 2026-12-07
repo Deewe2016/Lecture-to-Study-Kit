@@ -643,8 +643,8 @@ export default function AiAssistantPage() {
     setError('');
     setNotice('');
 
-    const asksForGrading = /\\b(?:grade|evaluate|assess|mark)\\s+(?:this|it|my work|my assignment|my essay|my submission|the work|the assignment|the essay|this work|this assignment)\\b/i.test(question)
-      || /^(?:please\\s+)?(?:grade|evaluate|assess|mark)\\s+(?:this|it|my work|my assignment|my essay|my submission)(?:[?.!]|$)/i.test(question);
+    const asksForGrading = /\b(?:grade|evaluate|assess|mark)\s+(?:this|it|my work|my assignment|my essay|my submission|the work|the assignment|the essay|this work|this assignment)\b/i.test(question)
+      || /^(?:please\s+)?(?:grade|evaluate|assess|mark)\s+(?:this|it|my work|my assignment|my essay|my submission)(?:[?.!]|$)/i.test(question);
 
     if (asksForGrading) {
       setFileChatMessages(current => [...current, { role: 'assistant', content: 'I’ll prepare an age-appropriate rubric for this file first. You can review it before choosing Grade This.' }]);
@@ -659,10 +659,10 @@ export default function AiAssistantPage() {
     try {
       const fileContext = sourceImageDataUrl
         ? '[An image file named ' + sourceName + ' is attached. The current file-chat endpoint can use extracted text but does not receive image pixels.]'
-        : 'File: ' + sourceName + '\\n\\nFile content and saved annotations:\\n' + contentWithAnnotations().slice(0, 4500);
+        : 'File: ' + sourceName + '\n\nFile content and saved annotations:\n' + contentWithAnnotations().slice(0, 4500);
       const requestMessages = [
         ...history.slice(-12, -1),
-        { role: 'user' as const, content: question + '\\n\\nUse this uploaded file as the context for the question.\\n' + fileContext },
+        { role: 'user' as const, content: question + '\n\nUse this uploaded file as the context for the question.\n' + fileContext },
       ].slice(-12);
       const data = await apiRequest('ask', {
         messages: requestMessages,
