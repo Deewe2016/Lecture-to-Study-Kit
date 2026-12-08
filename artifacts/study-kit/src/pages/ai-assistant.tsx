@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useRef, useState } from 'react';
 import { Link } from 'wouter';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { FileText, FolderOpen, Loader2, Maximize2, Minimize2, Paperclip, Save, Send, Upload, X } from 'lucide-react';
+import { FileText, FolderOpen, Loader2, Maximize2, Minimize2, MessageSquare, Save, Send, Upload, X } from 'lucide-react';
 import { authenticatedFetch, getAccessToken, getStoredUser } from '@/lib/auth';
 import { Marked } from 'marked';
 import DOMPurify from 'dompurify';
@@ -311,46 +311,611 @@ export default function AiAssistantPage() {
   useEffect(() => {
     const syncFullscreen = () => setIsFullscreen(document.fullscreenElement === assistantPageRef.current);
     document.addEventListener('fullscreenchange', syncFullscreen);
-    return (
-    <main ref={assistantPageRef} className={`workspace-main mx-auto flex min-h-dvh w-full max-w-5xl flex-col px-4 py-5 md:px-8 ${isFullscreen ? 'fixed inset-0 z-[100] h-dvh max-w-none overflow-y-auto bg-background' : ''}`}>
-      <header className="mb-5 flex items-center justify-between gap-4"><div><p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">Flexus workspace</p><h1 className="mt-1 text-2xl font-semibold tracking-tight">AI Assistant</h1></div><button type="button" onClick={() => void toggleFullscreen()} aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'} title={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'} className="focus-ring inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-foreground hover:bg-secondary">{isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button></header>
-      {(!user?.age || !user?.grade) && <div className="mb-4 rounded-lg border border-border bg-secondary/40 px-4 py-3 text-sm text-muted-foreground">Set your age and grade in Settings so responses can be calibrated to your level.{' '}<Link href="/settings" className="font-medium text-foreground underline underline-offset-4 hover:opacity-80">Go to Settings</Link></div>}
-      <section className="flex min-h-[65vh] flex-1 flex-col">
-        <div className="flex-1 space-y-6 pb-6">
-          {chatMessages.length === 0 && <div className="mx-auto mt-16 max-w-xl text-center"><h2 className="text-xl font-semibold">What would you like to work on?</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">Ask a study question, get help with an assignment, or attach a file to summarize, discuss, or grade.</p></div>}
-          {chatMessages.map((message, index) => message.role === 'user' ? <div key={index} className="ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md bg-primary px-4 py-3 text-[15px] leading-6 text-primary-foreground"><p className="whitespace-pre-wrap">{message.content}</p></div> : <article key={index} className="min-w-0 max-w-4xl text-[15px] leading-7 text-foreground"><AssistantMarkdown content={message.content} /></article>)}
-          {rubric && <article className="max-w-4xl rounded-xl border border-border bg-card p-5">
-            <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-semibold">{rubric.title}</h2><p className="mt-1 text-sm text-muted-foreground">{rubric.assignmentSummary}</p></div><span className="rounded-lg bg-secondary px-3 py-2 text-sm font-semibold tabular-nums">{rubric.totalPoints} points</span></div>
-            <div className="mt-4 space-y-3">{rubric.categories.map((category, index) => <section key={category.name + index} className="rounded-lg border border-border p-4"><div className="flex items-center justify-between gap-3"><h3 className="font-semibold">{category.name}</h3><span className="text-sm text-muted-foreground">{category.weight}%</span></div><p className="mt-1 text-sm leading-6 text-muted-foreground">{category.description}</p><ul className="mt-3 list-disc space-y-1 pl-5 text-sm leading-6">{category.criteria.map((criterion, criterionIndex) => <li key={criterionIndex}>{criterion}</li>)}</ul></section>)}</div>
-            <div className="mt-4 flex flex-wrap gap-2"><button type="button" onClick={() => void saveToFiles('rubric')} disabled={saving !== null} className="focus-ring inline-flex h-10 items-center gap-2 rounded-lg border border-border px-4 text-sm font-medium hover:bg-secondary disabled:opacity-50"><Save size={15} /> {saving === 'rubric' ? 'Saving…' : 'Save Rubric to Files'}</button><button type="button" onClick={() => void gradeThis()} disabled={busy || chatBusy} className="focus-ring h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">{busy ? 'Grading…' : 'Grade This'}</button></div>
-          </article>}
-          {gradeResult && <article className="max-w-4xl rounded-xl border border-border bg-card p-5">
-            <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Overall result</p><div className="mt-1 flex items-baseline gap-2"><span className="text-3xl font-semibold tabular-nums">{gradeResult.score}%</span><span className="text-lg font-medium text-muted-foreground">{gradeResult.grade}</span></div></div><p className="max-w-xl text-sm leading-6 text-muted-foreground">{gradeResult.summary}</p></div>
-            <div className="mt-4 space-y-3">{gradeResult.categories.map((category, index) => <section key={category.name + index} className="rounded-lg border border-border p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">{category.name}</h3><span className="text-sm font-semibold tabular-nums">{category.score}/{category.maxScore}</span></div><p className="mt-2 text-sm leading-6 text-muted-foreground">{category.feedback}</p>{category.status && <p className="mt-2 text-xs font-medium text-muted-foreground">Status: {category.status}</p>}</section>)}</div>
-            <div className="mt-4 grid gap-3 sm:grid-cols-2"><section className="rounded-lg bg-secondary/40 p-4"><h3 className="text-sm font-semibold">Strengths</h3><ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-6 text-muted-foreground">{gradeResult.strengths.map((item, index) => <li key={index}>{item}</li>)}</ul></section><section className="rounded-lg bg-secondary/40 p-4"><h3 className="text-sm font-semibold">Next steps</h3><ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-6 text-muted-foreground">{gradeResult.nextSteps.map((item, index) => <li key={index}>{item}</li>)}</ul></section></div>
-            {gradeResult.targetedHints?.length > 0 && <section className="mt-4 rounded-lg border border-primary/30 p-4"><h3 className="text-sm font-semibold">Targeted hints</h3><p className="mt-1 text-xs text-muted-foreground">Use these prompts to improve your work without being given the full answer.</p><ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-6">{gradeResult.targetedHints.map((hint, index) => <li key={index}>{hint}</li>)}</ul></section>}
-            <button type="button" onClick={() => void saveToFiles('grade')} disabled={saving !== null} className="focus-ring mt-4 inline-flex h-10 items-center gap-2 rounded-lg border border-border px-4 text-sm font-medium hover:bg-secondary disabled:opacity-50"><Save size={15} /> {saving === 'grade' ? 'Saving…' : 'Save Grade Report'}</button>
-          </article>}
-          {(busy || chatBusy) && <p className="text-sm text-muted-foreground">Thinking…</p>}
-          {error && <p role="alert" className="max-w-4xl rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
-          {notice && <p role="status" className="text-xs text-muted-foreground">{notice}</p>}
+    return () => document.removeEventListener('fullscreenchange', syncFullscreen);
+  }, []);
+
+  const toggleFullscreen = async () => {
+    if (document.fullscreenElement === assistantPageRef.current) {
+      await document.exitFullscreen();
+    } else if (assistantPageRef.current?.requestFullscreen) {
+      await assistantPageRef.current.requestFullscreen();
+    }
+  };
+  const [sourceText, setSourceText] = useState('');
+  const [sourceImageDataUrl, setSourceImageDataUrl] = useState('');
+  const [sourceName, setSourceName] = useState('');
+  const [annotationContext, setAnnotationContext] = useState('');
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [libraryItems, setLibraryItems] = useState<LibraryItem[]>([]);
+  const [loadingLibrary, setLoadingLibrary] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState<'rubric' | 'grade' | null>(null);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [rubric, setRubric] = useState<Rubric | null>(null);
+  const [gradeResult, setGradeResult] = useState<GradeResult | null>(null);
+  const [gradeCompletedAt, setGradeCompletedAt] = useState('');
+  const [reportAssignmentName, setReportAssignmentName] = useState('');
+  const [fileChatInput, setFileChatInput] = useState('');
+  const [fileChatMessages, setFileChatMessages] = useState<ChatMessage[]>([]);
+  const [fileChatBusy, setFileChatBusy] = useState(false);
+  const [chatInput, setChatInput] = useState('');
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [chatBusy, setChatBusy] = useState(false);
+
+  const apiRequest = async (action: string, payload: Record<string, unknown>) => {
+    const requestBody = { action, ...payload };
+    if (action === 'ask') console.log('Ask AI frontend request:', requestBody);
+    const response = await fetch('/api/ai-assistant', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(requestBody),
+    });
+    const responseText = await response.text();
+    let data: any = {};
+    try {
+      data = responseText ? JSON.parse(responseText) : {};
+    } catch {
+      data = { error: responseText || 'The API returned an empty, non-JSON response.' };
+    }
+    if (action === 'ask') {
+      console.log('Ask AI frontend API response:', { status: response.status, ok: response.ok, body: data });
+    }
+    if (!response.ok) throw new Error(data?.error || `AI Assistant API returned HTTP ${response.status}.`);
+    return data;
+  };
+
+  const readExistingFile = async (file: FileRow) => {
+    const token = getAccessToken();
+    if (!token) throw new Error('Your session expired. Please log in again.');
+    const response = await authenticatedFetch(
+      SUPABASE_URL + '/storage/v1/object/sign/user-files/' + file.storage_path.split('/').map(encodeURIComponent).join('/'),
+      { method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ expiresIn: 600 }) },
+    );
+    const signed = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(signed?.message || 'Could not access that file.');
+    const signedUrl = signed.signedURL?.startsWith('http') ? signed.signedURL : SUPABASE_URL + '/storage/v1' + signed.signedURL;
+    const download = await fetch(signedUrl);
+    if (!download.ok) throw new Error('Could not download the selected file.');
+    const blob = await download.blob();
+    return new File([blob], file.name, { type: file.type || blob.type });
+  };
+
+  const fetchAnnotationContext = async (fileId: string): Promise<string> => {
+    const response = await authenticatedFetch(
+      SUPABASE_URL + '/rest/v1/annotations?select=data&file_id=eq.' + encodeURIComponent(fileId) + '&limit=1',
+      { headers: { apikey: SUPABASE_ANON_KEY } },
+    );
+    const rows = await response.json().catch(() => []);
+    if (!response.ok) throw new Error('Could not load annotations for this file.');
+    const pages = (Array.isArray(rows) ? rows[0]?.data?.pages : null) as Record<string, AnnotationScene> | null;
+    if (!pages || typeof pages !== 'object') return '';
+    const entries: string[] = [];
+    Object.entries(pages)
+      .sort(([a], [b]) => Number(a) - Number(b))
+      .forEach(([page, scene]) => {
+        const elements = Array.isArray(scene?.elements) ? scene.elements : [];
+        elements.forEach(element => {
+          if (!element || element.isDeleted) return;
+          const text = [element.text, element.originalText, element.label, element.customData?.text]
+            .find(value => typeof value === 'string' && value.trim());
+          if (typeof text === 'string') entries.push('Page ' + page + ': ' + text.trim());
+        });
+      });
+    return entries.length
+      ? "The following are the student's annotations on this document:\n" + entries.map(entry => '- ' + entry).join('\n')
+      : '';
+  };
+
+  const findLaptopFileAnnotations = async (fileName: string): Promise<string> => {
+    if (!user?.id) return '';
+    const response = await authenticatedFetch(
+      SUPABASE_URL + '/rest/v1/files?select=id,name&owner_id=eq.' + encodeURIComponent(user.id) + '&name=ilike.' + encodeURIComponent(fileName) + '&limit=1',
+      { headers: { apikey: SUPABASE_ANON_KEY } },
+    );
+    if (!response.ok) {
+      console.warn('Could not check Flexus Files for a matching upload name.');
+      return '';
+    }
+    const rows = await response.json().catch(() => []);
+    const match = Array.isArray(rows) ? rows[0] : null;
+    return match?.id ? fetchAnnotationContext(String(match.id)) : '';
+  };
+
+  const contentWithAnnotations = () => {
+    if (!annotationContext) return sourceText;
+    const prefix = annotationContext + '\n\nFile content:\n';
+    return prefix + sourceText.slice(0, Math.max(0, 24000 - prefix.length));
+  };
+
+  const loadLibrary = async () => {
+    if (!user) return;
+    setLoadingLibrary(true);
+    setError('');
+    try {
+      const [filesResponse, docsResponse] = await Promise.all([
+        authenticatedFetch(SUPABASE_URL + '/rest/v1/files?select=id,name,storage_path,size,type,created_at&owner_id=eq.' + encodeURIComponent(user.id) + '&order=created_at.desc', { headers: { apikey: SUPABASE_ANON_KEY } }),
+        authenticatedFetch(SUPABASE_URL + '/rest/v1/documents?select=id,title,content,updated_at&owner_id=eq.' + encodeURIComponent(user.id) + '&order=updated_at.desc', { headers: { apikey: SUPABASE_ANON_KEY } }),
+      ]);
+      const files = await filesResponse.json().catch(() => []);
+      const docs = await docsResponse.json().catch(() => []);
+      if (!filesResponse.ok || !docsResponse.ok) throw new Error('Could not load your Flexus files.');
+      const fileItems: LibraryItem[] = (Array.isArray(files) ? files : [])
+        .filter((file: FileRow) => /\.(pdf|docx|pptx|xlsx|txt|md|json|csv|png|jpe?g)$/i.test(file.name))
+        .map((file: FileRow) => ({ id: file.id, name: file.name, kind: 'file', file }));
+      const documentItems: LibraryItem[] = (Array.isArray(docs) ? docs : [])
+        .map((document: DocumentRow) => ({ id: document.id, name: document.title, kind: 'document', document }));
+      setLibraryItems([...documentItems, ...fileItems]);
+      setLibraryOpen(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not load your Flexus files.');
+    } finally {
+      setLoadingLibrary(false);
+    }
+  };
+
+  const chooseLibraryItem = async (item: LibraryItem) => {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    setAnnotationContext('');
+    try {
+      const selectedFile = item.document ? null : await readExistingFile(item.file!);
+      const image = selectedFile && /\.(png|jpe?g)$/i.test(selectedFile.name) ? await imageDataUrl(selectedFile) : '';
+      const text = item.document ? flattenDocument(item.document.content) : image ? '[Image attachment: ' + item.name + ']' : await extractFileText(selectedFile!);
+      const annotations = item.file ? await fetchAnnotationContext(item.file.id) : '';
+      setAnnotationContext(annotations);
+      if (!text.trim() && !image) throw new Error('This file does not contain readable text.');
+      setSourceText(text.slice(0, 24000));
+      setSourceImageDataUrl(image);
+      setSourceName(item.name);
+      setReportAssignmentName('');
+      setRubric(null);
+      setGradeResult(null);
+      setGradeCompletedAt('');
+      setFileChatMessages([]);
+      setFileChatInput('');
+      setLibraryOpen(false);
+      setNotice('File loaded. Ask a question about it, or ask me to grade it.');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not read that file.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const chooseUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    setAnnotationContext('');
+    setSourceImageDataUrl('');
+    try {
+      if (/\.mp4$/i.test(file.name) || file.type.startsWith('video/')) throw new Error('MP4 files can be previewed in Files, but cannot be uploaded for grading.');
+      const image = /\.(png|jpe?g)$/i.test(file.name) || file.type.startsWith('image/') ? await imageDataUrl(file) : '';
+      const text = image ? '[Image attachment: ' + file.name + ']' : await extractFileText(file);
+      if (!text.trim() && !image) throw new Error('No readable text was found in this file.');
+      setSourceText(text.slice(0, 24000));
+      setSourceImageDataUrl(image);
+      setSourceName(file.name);
+      setReportAssignmentName('');
+      setAnnotationContext(await findLaptopFileAnnotations(file.name));
+      setRubric(null);
+      setGradeResult(null);
+      setGradeCompletedAt('');
+      setFileChatMessages([]);
+      setFileChatInput('');
+      setNotice('File loaded. Ask a question about it, or ask me to grade it.');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not read this file.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const generateRubric = async () => {
+    if ((!sourceText.trim() && !sourceImageDataUrl) || !user) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    setGradeResult(null);
+    try {
+      const data = await apiRequest('rubric', {
+        content: sourceImageDataUrl ? '[Image attachment: ' + sourceName + ']' : contentWithAnnotations(),
+        ...(sourceImageDataUrl ? { imageDataUrl: sourceImageDataUrl } : {}),
+        fileName: sourceName,
+        profile: { age: user.age ?? null, grade: user.grade || 'Not provided' },
+      });
+      setRubric(data.rubric as Rubric);
+      setNotice('Rubric ready. Review it, then select Grade This when you are ready.');
+      return true;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not generate a rubric.');
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveToFiles = async (kind: 'rubric' | 'grade') => {
+    if (!user || !rubric) return;
+    if (kind === 'grade' && !gradeResult) return;
+    const assignmentName = kind === 'grade'
+      ? window.prompt('Name this assignment', reportAssignmentName || sourceName.replace(/\.[^.]+$/, '').trim())?.trim()
+      : '';
+    if (kind === 'grade' && !assignmentName) return;
+    const gradedAt = gradeCompletedAt || new Date().toISOString();
+    const report = kind === 'grade' ? {
+      type: 'grade-report',
+      assignmentName,
+      sourceFileName: sourceName,
+      sourceFileContent: sourceText,
+      annotations: annotationContext,
+      rubric,
+      grade: gradeResult,
+      feedback: { summary: gradeResult!.summary, categories: gradeResult!.categories, strengths: gradeResult!.strengths, nextSteps: gradeResult!.nextSteps },
+      hints: gradeResult!.targetedHints || [],
+      gradedAt,
+    } : null;
+    const payload = kind === 'rubric' ? rubric : report;
+    const name = kind === 'rubric' ? sourceName.replace(/\.[^.]+$/, '') + ' - Rubric.json' : assignmentName + ' - Grade Report.json';
+    const gradeType = kind === 'grade'
+      ? 'application/vnd.flexus.grade-report+json;score=' + encodeURIComponent(String(gradeResult!.score)) + ';grade=' + encodeURIComponent(gradeResult!.grade) + ';graded-at=' + encodeURIComponent(gradedAt)
+      : 'application/json';
+    const file = new File([JSON.stringify(payload, null, 2)], name, { type: 'application/json' });
+    setSaving(kind);
+    setError('');
+    setNotice('');
+    let storagePath = '';
+    try {
+      const rootResponse = await authenticatedFetch(
+        SUPABASE_URL + '/rest/v1/folders?select=id&owner_id=eq.' + encodeURIComponent(user.id) + '&parent_folder_id=is.null&name=eq.My%20Files&limit=1',
+        { headers: { apikey: SUPABASE_ANON_KEY } },
+      );
+      let roots = await rootResponse.json().catch(() => []);
+      if (!rootResponse.ok) throw new Error('Could not find your My Files folder.');
+      let folderId = roots?.[0]?.id;
+      if (!folderId) {
+        const createRoot = await authenticatedFetch(SUPABASE_URL + '/rest/v1/folders?select=id', {
+          method: 'POST',
+          headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation' },
+          body: JSON.stringify({ name: 'My Files', owner_id: user.id, parent_folder_id: null }),
+        });
+        roots = await createRoot.json().catch(() => []);
+        if (!createRoot.ok || !roots?.[0]?.id) throw new Error('Could not create your My Files folder.');
+        folderId = roots[0].id;
+      }
+      storagePath = user.id + '/' + folderId + '/' + Date.now() + '-' + name.replace(/[^a-zA-Z0-9._-]+/g, '_');
+      const upload = await authenticatedFetch(SUPABASE_URL + '/storage/v1/object/user-files/' + storagePath.split('/').map(encodeURIComponent).join('/'), {
+        method: 'POST',
+        headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'x-upsert': 'false' },
+        body: file,
+      });
+      if (!upload.ok) throw new Error('Could not upload the saved result to Files.');
+      const createRow = await authenticatedFetch(SUPABASE_URL + '/rest/v1/files?select=id', {
+        method: 'POST',
+        headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation' },
+        body: JSON.stringify({ name, folder_id: folderId, owner_id: user.id, storage_path: storagePath, size: file.size, type: gradeType }),
+      });
+      if (!createRow.ok) throw new Error('The result uploaded, but its Files card could not be created.');
+      if (kind === 'grade') setReportAssignmentName(assignmentName);
+      setNotice(kind === 'rubric' ? 'Rubric saved to your Files page.' : 'Grade Report saved to Files');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save to Files.');
+      if (storagePath) {
+        await authenticatedFetch(SUPABASE_URL + '/storage/v1/object/user-files/' + storagePath.split('/').map(encodeURIComponent).join('/'), { method: 'DELETE', headers: { apikey: SUPABASE_ANON_KEY } }).catch(() => undefined);
+      }
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  const gradeThis = async () => {
+    if (!rubric || (!sourceText.trim() && !sourceImageDataUrl)) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const data = await apiRequest('grade', { content: sourceImageDataUrl ? '[Image attachment: ' + sourceName + ']' : contentWithAnnotations(), ...(sourceImageDataUrl ? { imageDataUrl: sourceImageDataUrl } : {}), fileName: sourceName, rubric, profile: { age: user?.age ?? null, grade: user?.grade || 'Not provided' } });
+      setGradeResult(data.result as GradeResult);
+      setGradeCompletedAt(new Date().toISOString());
+      setNotice('Grading is complete. Review the score and feedback below.');
+      setFileChatMessages(current => [...current, { role: 'assistant', content: 'Grading is complete. Your score, feedback, and next steps are shown below.' }]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not grade this file.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const sendFileChat = async (event: FormEvent) => {
+    event.preventDefault();
+    const question = fileChatInput.trim();
+    if (!question || fileChatBusy || !sourceName) return;
+
+    const history = [...fileChatMessages, { role: 'user' as const, content: question }];
+    setFileChatMessages(history);
+    setFileChatInput('');
+    setFileChatBusy(true);
+    setError('');
+    setNotice('');
+
+    const asksForGrading = /\b(?:grade|evaluate|assess|mark)\s+(?:this|it|my work|my assignment|my essay|my submission|the work|the assignment|the essay|this work|this assignment)\b/i.test(question)
+      || /^(?:please\s+)?(?:grade|evaluate|assess|mark)\s+(?:this|it|my work|my assignment|my essay|my submission)(?:[?.!]|$)/i.test(question);
+
+    if (asksForGrading) {
+      setFileChatMessages(current => [...current, { role: 'assistant', content: 'I’ll prepare an age-appropriate rubric for this file first. You can review it before choosing Grade This.' }]);
+      try {
+        await generateRubric();
+      } finally {
+        setFileChatBusy(false);
+      }
+      return;
+    }
+
+    try {
+      const fileContext = sourceImageDataUrl
+        ? '[An image file named ' + sourceName + ' is attached. The current file-chat endpoint can use extracted text but does not receive image pixels.]'
+        : 'File: ' + sourceName + '\n\nFile content and saved annotations:\n' + contentWithAnnotations().slice(0, 4500);
+      const requestMessages = [
+        ...history.slice(-12, -1),
+        { role: 'user' as const, content: question + '\n\nUse this uploaded file as the context for the question.\n' + fileContext },
+      ].slice(-12);
+      const data = await apiRequest('ask', {
+        messages: requestMessages,
+        profile: { age: user?.age ?? null, grade: user?.grade || 'Not provided' },
+      });
+      setFileChatMessages(current => [...current, { role: 'assistant', content: String(data.answer || 'I can only help with study-related questions.') }]);
+    } catch (e) {
+      const errorMessage = e instanceof Error ? e.message : String(e);
+      setFileChatMessages(current => [...current, { role: 'assistant', content: 'I could not answer that file question: ' + (errorMessage || 'Unknown error.') }]);
+    } finally {
+      setFileChatBusy(false);
+    }
+  };
+
+  const sendChat = async (event: FormEvent) => {
+    event.preventDefault();
+    const question = chatInput.trim();
+    if (!question || chatBusy) return;
+    const history = [...chatMessages, { role: 'user' as const, content: question }];
+    setChatMessages(history);
+    setChatInput('');
+    setChatBusy(true);
+    setError('');
+    try {
+      const data = await apiRequest('ask', {
+        messages: history.slice(-12),
+        profile: { age: user?.age ?? null, grade: user?.grade || 'Not provided' },
+      });
+      setChatMessages(current => [...current, { role: 'assistant', content: String(data.answer || 'I can only help with study-related questions.') }]);
+    } catch (e) {
+      console.error('Ask AI request failed:', e, {
+        endpoint: '/api/ai-assistant',
+        action: 'ask',
+        request: {
+          messages: history.slice(-12),
+          profile: { age: user?.age ?? null, grade: user?.grade || 'Not provided' },
+        },
+      });
+      const errorMessage = e instanceof Error ? e.message : String(e);
+      setChatMessages(current => [...current, { role: 'assistant', content: `Ask AI error: ${errorMessage || 'Unknown error. Check the browser console for details.'}` }]);
+    } finally {
+      setChatBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    const reportId = new URLSearchParams(window.location.search).get('gradeReportId');
+    if (!reportId || !user?.id) return;
+    let active = true;
+    const loadSavedGradeReport = async () => {
+      setBusy(true);
+      setError('');
+      try {
+        const rowResponse = await authenticatedFetch(
+          SUPABASE_URL + '/rest/v1/files?select=id,name,storage_path,owner_id&type=like.' + encodeURIComponent('application/vnd.flexus.grade-report+json%') + '&id=eq.' + encodeURIComponent(reportId) + '&owner_id=eq.' + encodeURIComponent(user.id) + '&limit=1',
+          { headers: { apikey: SUPABASE_ANON_KEY } },
+        );
+        const rows = await rowResponse.json().catch(() => []);
+        if (!rowResponse.ok || !rows?.[0]) throw new Error('Could not find this Grade Report in your Files.');
+        const file = rows[0] as FileRow;
+        const signedResponse = await authenticatedFetch(
+          SUPABASE_URL + '/storage/v1/object/sign/user-files/' + file.storage_path.split('/').map(encodeURIComponent).join('/'),
+          { method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ expiresIn: 600 }) },
+        );
+        const signed = await signedResponse.json().catch(() => ({}));
+        if (!signedResponse.ok) throw new Error(signed?.message || 'Could not open this Grade Report.');
+        const signedUrl = signed.signedURL?.startsWith('http') ? signed.signedURL : SUPABASE_URL + '/storage/v1' + signed.signedURL;
+        const download = await fetch(signedUrl);
+        if (!download.ok) throw new Error('Could not download this Grade Report.');
+        const report = await download.json();
+        if (!active) return;
+        if (report?.type !== 'grade-report' || !report.rubric || !report.grade) throw new Error('This file does not contain a valid Grade Report.');
+        setReportAssignmentName(String(report.assignmentName || file.name.replace(/ - Grade Report\\.json$/i, '')));
+        setSourceName(String(report.sourceFileName || ''));
+        setSourceText(String(report.sourceFileContent || ''));
+        setAnnotationContext(String(report.annotations || ''));
+        setRubric(report.rubric as Rubric);
+        setGradeResult(report.grade as GradeResult);
+        setGradeCompletedAt(String(report.gradedAt || ''));
+        setFileChatMessages([{ role: 'assistant', content: 'This saved Grade Report is loaded with its original assignment, rubric, and result. You can ask follow-up study questions about the assignment below.' }]);
+        setNotice('Grade Report loaded from Files. No regrading is needed.');
+      } catch (loadError) {
+        if (active) setError(loadError instanceof Error ? loadError.message : 'Could not load this Grade Report.');
+      } finally {
+        if (active) setBusy(false);
+      }
+    };
+    void loadSavedGradeReport();
+    return () => { active = false; };
+  }, [user?.id]);
+
+  return (
+    <main ref={assistantPageRef} className={`workspace-main mx-0 min-h-dvh w-full max-w-none space-y-6 px-5 py-6 md:px-8 ${isFullscreen ? 'fixed inset-0 z-[100] h-dvh overflow-y-auto bg-background' : ''}`}>
+      <header className="flex items-start justify-between gap-4">
+        <div>
+          <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">Flexus workspace</p>
+          <h1 className="mt-2 text-2xl font-semibold tracking-tight">AI Assistant</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Review assignments, build a rubric, and get study support calibrated to your level.</p>
         </div>
-        <div className="sticky bottom-0 border-t border-border bg-background/95 pb-3 pt-3 backdrop-blur">
-          {sourceName && <div className="mb-3 flex max-w-full items-center gap-2"><div className="inline-flex max-w-full items-center gap-2 rounded-full border border-border bg-card px-3 py-1.5 text-sm"><FileText size={14} className="shrink-0 text-muted-foreground" /><span className="max-w-[min(65vw,420px)] truncate font-medium">{sourceName}</span>{annotationContext && <span className="hidden text-xs text-muted-foreground sm:inline">Annotations included</span>}<button type="button" aria-label="Remove attached file" onClick={() => { setSourceText(''); setSourceImageDataUrl(''); setSourceName(''); setAnnotationContext(''); setRubric(null); setGradeResult(null); setGradeCompletedAt(''); setReportAssignmentName(''); setNotice(''); setError(''); }} className="rounded-full p-0.5 text-muted-foreground hover:bg-secondary hover:text-foreground"><X size={14} /></button></div></div>}
-          <form onSubmit={sendMessage} className="relative flex items-end gap-2 rounded-2xl border border-input bg-card p-2 shadow-sm">
-            <div className="relative"><button type="button" onClick={() => setAttachMenuOpen(open => !open)} disabled={busy || chatBusy} aria-label="Attach a file" title="Attach a file" className="focus-ring inline-flex h-10 w-10 items-center justify-center rounded-xl text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50"><Paperclip size={18} /></button>
-              {attachMenuOpen && <div className="absolute bottom-12 left-0 z-20 w-52 rounded-xl border border-border bg-card p-1 shadow-xl"><button type="button" onClick={() => { setAttachMenuOpen(false); fileInputRef.current?.click(); }} disabled={busy || chatBusy} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm hover:bg-secondary disabled:opacity-50"><Upload size={15} /> Upload from computer</button><button type="button" onClick={() => { setAttachMenuOpen(false); void loadLibrary(); }} disabled={busy || chatBusy || loadingLibrary} className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm hover:bg-secondary disabled:opacity-50">{loadingLibrary ? <Loader2 className="animate-spin" size={15} /> : <FolderOpen size={15} />} Choose from Files</button></div>}
-            </div>
+        <button type="button" onClick={() => void toggleFullscreen()} aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'} title={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'} className="focus-ring inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-foreground hover:bg-secondary">
+          {isFullscreen ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
+        </button>
+      </header>
+
+      {(!user?.age || !user?.grade) && (
+        <div className="rounded-lg border border-border bg-secondary/40 px-4 py-3 text-sm text-muted-foreground">
+          Please set your age and grade in Settings so the AI can personalize grading for you.{' '}
+          <Link href="/settings" className="font-medium text-foreground underline underline-offset-4 hover:opacity-80">Go to Settings</Link>
+        </div>
+      )}
+
+      <section className="rounded-xl border border-border bg-card p-5 shadow-sm sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold">File Chat</h2>
+            <p className="mt-1 text-sm text-muted-foreground">Attach a file to ask questions, get explanations, or request a grade.</p>
+          </div>
+          <div className="text-right text-xs text-muted-foreground">{user?.age ? 'Age ' + user.age : 'Age not set'} · {user?.grade || 'Grade not set'}</div>
+        </div>
+
+        <div className="mt-5 rounded-lg border border-dashed border-border bg-background/70 p-5">
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" onClick={() => fileInputRef.current?.click()} disabled={busy || fileChatBusy} className="focus-ring inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground disabled:opacity-50"><Upload size={16} /> Upload from computer</button>
+            <button type="button" onClick={() => void loadLibrary()} disabled={busy || fileChatBusy || loadingLibrary} className="focus-ring inline-flex h-10 items-center gap-2 rounded-lg border border-border bg-card px-4 text-sm font-medium hover:bg-secondary disabled:opacity-50">{loadingLibrary ? <Loader2 className="animate-spin" size={16} /> : <FolderOpen size={16} />} Choose from Files</button>
             <input ref={fileInputRef} type="file" accept=".pdf,.docx,.pptx,.xlsx,.txt,.md,.json,.csv,.png,.jpg,.jpeg" className="hidden" onChange={chooseUpload} />
-            <textarea value={chatInput} onChange={event => setChatInput(event.target.value)} rows={1} disabled={busy || chatBusy} placeholder="Message AI Assistant…" className="focus-ring max-h-36 min-h-10 flex-1 resize-y bg-transparent px-2 py-2 text-[15px] leading-6 outline-none placeholder:text-muted-foreground disabled:opacity-60" />
-            <button type="submit" disabled={!chatInput.trim() || busy || chatBusy} aria-label="Send message" className="focus-ring inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground disabled:opacity-50"><Send size={17} /></button>
-          </form>
-          <p className="mt-2 text-center text-xs text-muted-foreground">Study support, explanations, writing feedback, and assignment grading</p>
+          </div>
+          <p className="mt-3 text-xs text-muted-foreground">Supported: PDF, DOCX, PPTX, XLSX, TXT, MD, JSON, CSV, PNG, JPG, and JPEG. MP4 is preview-only.</p>
+          {sourceName ? (
+            <div className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2.5">
+              <div className="flex min-w-0 items-center gap-2 text-sm">
+                <FileText size={16} className="shrink-0 text-muted-foreground" />
+                <span className="truncate font-medium">{sourceName}</span>
+                {!sourceImageDataUrl && <span className="shrink-0 text-xs text-muted-foreground">{sourceText.length.toLocaleString()} characters</span>}
+                {annotationContext && <span className="shrink-0 text-xs text-muted-foreground">Annotations included</span>}
+              </div>
+              <button type="button" aria-label="Remove selected file" onClick={() => {
+                setSourceText('');
+                setSourceImageDataUrl('');
+                setSourceName('');
+                setAnnotationContext('');
+                setRubric(null);
+                setGradeResult(null);
+                setGradeCompletedAt('');
+                setReportAssignmentName('');
+                setFileChatMessages([]);
+                setFileChatInput('');
+                setNotice('');
+                setError('');
+              }} className="rounded p-1 text-muted-foreground hover:bg-secondary hover:text-foreground"><X size={16} /></button>
+            </div>
+          ) : (
+            <p className="mt-4 text-sm text-muted-foreground">No file attached yet. Choose a file to start a file-based conversation.</p>
+          )}
         </div>
+
+        {notice && <p role="status" className="mt-3 text-sm text-muted-foreground">{notice}</p>}
+        {error && <p role="alert" className="mt-3 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
+
+        <div className="mt-5 flex min-h-[220px] flex-col border-t border-border pt-5">
+          <div className="flex-1 space-y-4">
+            {fileChatMessages.length === 0 && (
+              <div className="rounded-lg bg-secondary/35 p-4 text-sm text-muted-foreground">
+                {sourceName
+                  ? 'Ask anything about the attached file. Try “Help me with question 3,” “Summarize this,” or “Grade this.”'
+                  : 'After you attach a file, your questions and the assistant’s answers will appear here. Grading starts only when you explicitly ask for it.'}
+              </div>
+            )}
+            {fileChatMessages.map((message, index) => message.role === 'user' ? (
+              <div key={index} className="ml-auto w-fit max-w-[85%] rounded-xl bg-primary px-4 py-3 text-[15px] leading-6 text-primary-foreground">
+                <p className="whitespace-pre-wrap">{message.content}</p>
+              </div>
+            ) : (
+              <article key={index} className="min-w-0">
+                <AssistantMarkdown content={message.content} />
+              </article>
+            ))}
+            {fileChatBusy && <p className="text-sm text-muted-foreground">Thinking…</p>}
+          </div>
+
+          {rubric && (
+            <div className="mt-6 border-t border-border pt-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div><h3 className="text-base font-semibold">{rubric.title}</h3><p className="mt-1 text-xs text-muted-foreground">{rubric.assignmentSummary}</p></div>
+                <div className="text-sm font-medium tabular-nums">{rubric.totalPoints} points</div>
+              </div>
+              <div className="mt-4 space-y-3">
+                {rubric.categories.map((category, index) => <article key={category.name + index} className="rounded-lg border border-border p-4">
+                  <div className="flex items-center justify-between gap-3"><h4 className="font-medium">{category.name}</h4><span className="text-xs text-muted-foreground">{category.weight}%</span></div>
+                  <p className="mt-1 text-sm text-muted-foreground">{category.description}</p>
+                  <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">{category.criteria.map((criterion, criterionIndex) => <li key={criterionIndex}>{criterion}</li>)}</ul>
+                </article>)}
+              </div>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button type="button" onClick={() => void saveToFiles('rubric')} disabled={saving !== null} className="focus-ring inline-flex h-10 items-center gap-2 rounded-lg border border-border px-4 text-sm font-medium hover:bg-secondary disabled:opacity-50"><Save size={15} /> {saving === 'rubric' ? 'Saving…' : 'Save Rubric to Files'}</button>
+                <button type="button" onClick={() => void gradeThis()} disabled={busy || fileChatBusy} className="focus-ring h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">{busy ? 'Grading…' : 'Grade This'}</button>
+              </div>
+            </div>
+          )}
+
+          {gradeResult && <div className="mt-6 border-t border-border pt-5">
+            <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Overall result</p><div className="mt-1 flex items-baseline gap-2"><span className="text-3xl font-semibold tabular-nums">{gradeResult.score}%</span><span className="text-lg font-medium text-muted-foreground">{gradeResult.grade}</span></div></div><p className="max-w-xl text-sm text-muted-foreground">{gradeResult.summary}</p></div>
+            <div className="mt-4 space-y-3">
+              {gradeResult.categories.map((category, index) => <article key={category.name + index} className="rounded-lg border border-border p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-medium">{category.name}</h4><span className="text-sm font-semibold tabular-nums">{category.score}/{category.maxScore}</span></div>
+                <p className="mt-2 text-sm text-muted-foreground">{category.feedback}</p>
+                {category.status && <p className="mt-2 text-xs font-medium text-muted-foreground">Status: {category.status}</p>}
+              </article>)}
+            </div>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <div className="rounded-lg bg-secondary/40 p-4"><h4 className="text-sm font-semibold">Strengths</h4><ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted-foreground">{gradeResult.strengths.map((item, index) => <li key={index}>{item}</li>)}</ul></div>
+              <div className="rounded-lg bg-secondary/40 p-4"><h4 className="text-sm font-semibold">Next steps</h4><ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted-foreground">{gradeResult.nextSteps.map((item, index) => <li key={index}>{item}</li>)}</ul></div>
+            </div>
+            {gradeResult.targetedHints?.length > 0 && <div className="mt-4 rounded-lg border border-primary/30 p-4"><h4 className="text-sm font-semibold">Targeted hints</h4><p className="mt-1 text-xs text-muted-foreground">Use these prompts to improve your work. They guide your next step without giving away a full answer.</p><ul className="mt-2 list-disc space-y-1 pl-5 text-sm">{gradeResult.targetedHints.map((hint, index) => <li key={index}>{hint}</li>)}</ul></div>}
+            <button type="button" onClick={() => void saveToFiles('grade')} disabled={saving !== null} className="focus-ring mt-4 inline-flex h-10 items-center gap-2 rounded-lg border border-border px-4 text-sm font-medium hover:bg-secondary disabled:opacity-50"><Save size={15} /> {saving === 'grade' ? 'Saving…' : 'Save Grade Report'}</button>
+          </div>}
+        </div>
+
+        <form onSubmit={sendFileChat} className="mt-5 flex items-end gap-2 border-t border-border pt-4">
+          <textarea value={fileChatInput} onChange={event => setFileChatInput(event.target.value)} rows={2} disabled={!sourceName || fileChatBusy || busy} placeholder={sourceName ? "Ask anything about this file… (try “Grade this”)" : "Attach a file to start a conversation…"} className="focus-ring min-h-11 flex-1 resize-y rounded-lg border border-input bg-background px-3 py-2.5 text-sm outline-none disabled:opacity-60" />
+          <button type="submit" disabled={!sourceName || !fileChatInput.trim() || fileChatBusy || busy} aria-label="Send file question" className="focus-ring inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground disabled:opacity-50"><Send size={17} /></button>
+        </form>
       </section>
+
+      <div className="flex items-center gap-4 py-1" aria-hidden="true">
+        <div className="h-px flex-1 bg-border" />
+        <span className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">General Study Assistant</span>
+        <div className="h-px flex-1 bg-border" />
+      </div>
+
+      <section className="flex min-h-[320px] flex-col rounded-xl border border-border bg-card p-5 shadow-sm sm:p-6">
+        <div className="flex items-center gap-3 border-b border-border pb-4"><div className="flex h-9 w-9 items-center justify-center rounded-lg bg-secondary"><MessageSquare size={18} /></div><div><h2 className="text-lg font-semibold">General Study Assistant</h2><p className="mt-0.5 text-xs text-muted-foreground">Study-related explanations, writing guidance, practice, and study strategies. No file is attached to this chat.</p></div></div>
+        <div className="flex-1 space-y-4 overflow-y-auto py-5">
+          {chatMessages.length === 0 && <p className="text-sm text-muted-foreground">Ask about a concept, get feedback on an essay plan, create practice questions, or build a study strategy.</p>}
+          {chatMessages.map((message, index) => message.role === 'user' ? (
+            <div key={index} className="ml-auto w-fit max-w-[85%] rounded-xl bg-primary px-4 py-3 text-[15px] leading-6 text-primary-foreground">
+              <p className="whitespace-pre-wrap">{message.content}</p>
+            </div>
+          ) : (
+            <article key={index} className="min-w-0">
+              <AssistantMarkdown content={message.content} />
+            </article>
+          ))}
+          {chatBusy && <p className="text-sm text-muted-foreground">Thinking…</p>}
+        </div>
+        <form onSubmit={sendChat} className="mt-2 flex items-end gap-2 border-t border-border pt-4">
+          <textarea value={chatInput} onChange={event => setChatInput(event.target.value)} rows={2} placeholder="Ask a study-related question…" className="focus-ring min-h-11 flex-1 resize-y rounded-lg border border-input bg-background px-3 py-2.5 text-sm outline-none" />
+          <button type="submit" disabled={!chatInput.trim() || chatBusy} aria-label="Send message" className="focus-ring inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground disabled:opacity-50"><Send size={17} /></button>
+        </form>
+      </section>
+
       {libraryOpen && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setLibraryOpen(false); }}>
         <div role="dialog" aria-modal="true" aria-labelledby="assistant-files-title" className="max-h-[80vh] w-full max-w-xl overflow-hidden rounded-xl border border-border bg-card shadow-2xl">
-          <div className="flex items-center justify-between border-b border-border px-5 py-4"><div><h3 id="assistant-files-title" className="font-semibold">Choose from Files</h3><p className="mt-1 text-xs text-muted-foreground">Select a file to attach to this conversation.</p></div><button type="button" onClick={() => setLibraryOpen(false)} aria-label="Close file picker" className="rounded-md p-2 hover:bg-secondary"><X size={17} /></button></div>
+          <div className="flex items-center justify-between border-b border-border px-5 py-4"><div><h3 id="assistant-files-title" className="font-semibold">Choose from Files</h3><p className="mt-1 text-xs text-muted-foreground">Select a document to use for grading.</p></div><button type="button" onClick={() => setLibraryOpen(false)} aria-label="Close file picker" className="rounded-md p-2 hover:bg-secondary"><X size={17} /></button></div>
           <div className="max-h-[60vh] overflow-y-auto p-3">
             {libraryItems.length === 0 ? <p className="p-5 text-center text-sm text-muted-foreground">No supported files or documents were found.</p> : libraryItems.map(item => <button key={item.kind + item.id} type="button" onClick={() => void chooseLibraryItem(item)} disabled={busy} className="flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left hover:bg-secondary disabled:opacity-50"><FileText size={17} className="shrink-0 text-muted-foreground" /><span className="min-w-0 flex-1 truncate text-sm">{item.name}</span><span className="text-xs text-muted-foreground">{item.kind === 'document' ? 'Flexus document' : 'File'}</span></button>)}
           </div>
