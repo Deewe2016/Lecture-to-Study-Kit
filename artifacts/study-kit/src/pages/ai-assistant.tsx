@@ -522,7 +522,7 @@ export default function AiAssistantPage() {
     setGradeResult(null);
     try {
       const data = await apiRequest('rubric', {
-        content: sourceImageDataUrl ? '[Image attachment: ' + sourceName + ']' : contentWithAnnotations(),
+        content: sourceImageDataUrl ? '[Image attachment: ' + sourceName + '. This chat endpoint receives text only, not image pixels. Do not claim to see the image; ask the user to describe its contents or request grading if appropriate.]' : contentWithAnnotations(),
         ...(sourceImageDataUrl ? { imageDataUrl: sourceImageDataUrl } : {}),
         fileName: sourceName,
         profile: { age: user.age ?? null, grade: user.grade || 'Not provided' },
