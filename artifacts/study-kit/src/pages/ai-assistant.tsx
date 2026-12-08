@@ -522,7 +522,7 @@ export default function AiAssistantPage() {
     setGradeResult(null);
     try {
       const data = await apiRequest('rubric', {
-        content: sourceImageDataUrl ? '[Image attachment: ' + sourceName + '. This chat endpoint receives text only, not image pixels. Do not claim to see the image; ask the user to describe its contents or request grading if appropriate.]' : contentWithAnnotations(),
+        content: sourceImageDataUrl ? '[Image attachment: ' + sourceName + ']' : contentWithAnnotations(),
         ...(sourceImageDataUrl ? { imageDataUrl: sourceImageDataUrl } : {}),
         fileName: sourceName,
         profile: { age: user.age ?? null, grade: user.grade || 'Not provided' },
@@ -655,7 +655,7 @@ export default function AiAssistantPage() {
 
     try {
       const fileContext = sourceName
-        ? '\n\nUse this attached file as context.\nFile: ' + sourceName + '\n\nFile content and saved annotations:\n' + (sourceImageDataUrl ? '[Image attachment: ' + sourceName + ']' : contentWithAnnotations()).slice(0, 4500)
+        ? '\n\nUse this attached file as context.\nFile: ' + sourceName + '\n\nFile content and saved annotations:\n' + (sourceImageDataUrl ? '[Image attachment: ' + sourceName + '. This chat endpoint receives text only, not image pixels. Do not claim to see the image; ask the user to describe its contents or request grading if appropriate.]' : contentWithAnnotations()).slice(0, 4500)
         : '';
       const requestMessages = [...history.slice(-12, -1), { role: 'user' as const, content: question + fileContext }].slice(-12);
       const data = await apiRequest('ask', {
