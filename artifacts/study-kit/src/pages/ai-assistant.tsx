@@ -662,7 +662,11 @@ export default function AiAssistantPage() {
         messages: requestMessages,
         profile: { age: user?.age ?? null, grade: user?.grade || 'Not provided' },
       });
-      setChatMessages(current => [...current, { role: 'assistant', content: String(data.answer || 'I can only help with study related questions.') }]);
+      const answer = String(data.answer || 'I can only help with study related questions.');
+      const displayAnswer = /^I can only help with study-?related questions\\.$/i.test(answer.trim())
+        ? 'I can only help with study related questions.'
+        : answer;
+      setChatMessages(current => [...current, { role: 'assistant', content: displayAnswer }]);
     } catch (e) {
       const errorMessage = e instanceof Error ? e.message : String(e);
       setChatMessages(current => [...current, { role: 'assistant', content: 'I could not answer that question: ' + (errorMessage || 'Unknown error.') }]);
