@@ -636,10 +636,10 @@ export default function AiAssistantPage() {
 
     try {
       const fileContext = sourceName
-        ? '\\n\\nUse this loaded file and any saved Grade Report as context.\\nFile: ' + sourceName + '\\n\\nFile content and saved annotations:\\n' + (sourceImageDataUrl ? '[Image attachment: ' + sourceName + '. This chat endpoint receives text only, not image pixels. Do not claim to see the image; ask the user to describe its contents.]' : contentWithAnnotations()).slice(0, 4500)
+        ? '\n\nUse this loaded file and any saved Grade Report as context.\nFile: ' + sourceName + '\n\nFile content and saved annotations:\n' + (sourceImageDataUrl ? '[Image attachment: ' + sourceName + '. This chat endpoint receives text only, not image pixels. Do not claim to see the image; ask the user to describe its contents.]' : contentWithAnnotations()).slice(0, 4500)
         : '';
       const gradeContext = gradeResult
-        ? '\\n\\nCurrent grade result: ' + JSON.stringify({ score: gradeResult.score, grade: gradeResult.grade, summary: gradeResult.summary, categories: gradeResult.categories, targetedHints: gradeResult.targetedHints || [] }).slice(0, 3000)
+        ? '\n\nCurrent grade result: ' + JSON.stringify({ score: gradeResult.score, grade: gradeResult.grade, summary: gradeResult.summary, categories: gradeResult.categories, targetedHints: gradeResult.targetedHints || [] }).slice(0, 3000)
         : '';
       const requestMessages = [...history.slice(-12, -1), { role: 'user' as const, content: question + fileContext + gradeContext }].slice(-12);
       const data = await apiRequest('ask', {
@@ -647,7 +647,7 @@ export default function AiAssistantPage() {
         profile: { age: user?.age ?? null, grade: user?.grade || 'Not provided' },
       });
       const answer = String(data.answer || 'I can only help with study related questions.');
-      const displayAnswer = /^I can only help with study-?related questions\\.$/i.test(answer.trim())
+      const displayAnswer = /^I can only help with study-?related questions\.$/i.test(answer.trim())
         ? 'I can only help with study related questions.'
         : answer;
       setChatMessages(current => [...current, { role: 'assistant', content: displayAnswer }]);
@@ -779,7 +779,7 @@ export default function AiAssistantPage() {
             <input ref={fileInputRef} type="file" accept=".pdf,.docx,.pptx,.xlsx,.txt,.md,.json,.csv,.png,.jpg,.jpeg" className="hidden" onChange={chooseUpload} />
           </section>
 
-          {sourceName && (
+          {sourceName && !rubric && (
             <section className="rounded-xl border border-border bg-card p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
