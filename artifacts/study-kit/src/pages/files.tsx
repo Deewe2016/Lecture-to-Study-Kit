@@ -1128,8 +1128,6 @@ export default function FilesPage() {
   const [view, setView] = useState<'grid' | 'list'>('grid');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [generationJob, setGenerationJob] = useState<GenerationJob | null>(null);
-  const [generatedPanel, setGeneratedPanel] = useState<GeneratedPanel | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
   const [modal, setModal] = useState<{ file: FileRow; url?: string; annotating?: boolean } | null>(null);
   const [annotatedFileIds, setAnnotatedFileIds] = useState<Set<string>>(() => new Set());
@@ -1180,16 +1178,6 @@ export default function FilesPage() {
   };
 
   useEffect(() => { void load(); }, [me?.id]);
-
-  useEffect(() => {
-    if (!generationJob || generationJob.status !== 'generating') return;
-    const timer = window.setInterval(() => {
-      setGenerationJob(current => current && current.status === 'generating'
-        ? { ...current, progress: Math.min(90, current.progress + 4) }
-        : current);
-    }, 500);
-    return () => window.clearInterval(timer);
-  }, [generationJob?.cardId, generationJob?.kind, generationJob?.status]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedGlobalSearch(globalSearch.trim()), 300);
@@ -1878,95 +1866,6 @@ export default function FilesPage() {
     return pages.join('\n\n').slice(0, 50000).trim();
   };
 
-  const runCardGeneration = async (
-    cardId: string,
-    fileName: string,
-    kind: GenerationKind,
-    readSource: () => Promise<string>,
-  ) => {
-    setMenu(null);
-    setError('');
-    setGenerationJob({ cardId, fileName, kind, status: 'generating', progress: 8 });
-    try {
-      const source = (await readSource()).trim();
-      const contentLabel = kind === 'flashcards' ? 'flashcards' : kind === 'quiz' ? 'quiz' : 'study plan';
-      if (source.length < 200) {
-        setGenerationJob(current => current?.cardId === cardId && current.kind === kind
-          ? { ...current, status: 'error', error: `Not enough content to generate ${contentLabel}. Try using a longer document.` }
-          : current);
-        return;
-      }
-      const title = fileName.replace(/\.[^.]+$/, '').trim() || fileName;
-      const response = await fetch('/api/generate-kit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title,
-          planDays: 7,
-          materials: [{ name: fileName, kind: 'notes', text: source }],
-        }),
-      });
-      const payload = await response.json().catch(() => null);
-      if (!response.ok) {
-        if (payload?.code === 'INSUFFICIENT_CONTENT') {
-          throw new Error(`Not enough content to generate ${contentLabel}. Try using a longer document.`);
-        }
-        throw new Error('GENERATION_FAILED');
-      }
-      const result: GenerationResult = {
-        flashcards: Array.isArray(payload?.flashcards) ? payload.flashcards : [],
-        questions: Array.isArray(payload?.questions) ? payload.questions : [],
-        reviewPlan: Array.isArray(payload?.reviewPlan) ? payload.reviewPlan : [],
-        chapters: Array.isArray(payload?.chapters) ? payload.chapters : [],
-      };
-      const count = kind === 'flashcards' ? result.flashcards.length
-        : kind === 'quiz' ? result.questions.length
-          : result.reviewPlan.length;
-      if (!count) throw new Error('The generator did not return any ' + (kind === 'studyPlan' ? 'study plan days.' : kind + '.'));
-      setGenerationJob(current => current?.cardId === cardId && current.kind === kind
-        ? { ...current, status: 'ready', progress: 100, result }
-        : current);
-    } catch (generationError) {
-      const message = generationError instanceof Error && generationError.message.startsWith('Not enough content to generate ')
-        ? generationError.message
-        : 'Generation failed. Please try again.';
-      setGenerationJob(current => current?.cardId === cardId && current.kind === kind
-        ? { ...current, status: 'error', error: message }
-        : current);
-    }
-  };
-
-  const generationPopup = (cardId: string) => {
-    if (!generationJob || generationJob.cardId !== cardId) return null;
-    const job = generationJob;
-    const label = job.kind === 'flashcards' ? 'Flashcards' : job.kind === 'quiz' ? 'Quiz' : 'Study Plan';
-    const progressClass = job.progress < 20 ? 'w-1/5'
-      : job.progress < 40 ? 'w-2/5'
-        : job.progress < 60 ? 'w-3/5'
-          : job.progress < 80 ? 'w-4/5'
-            : 'w-11/12';
-    return (
-      <div className="absolute left-0 right-0 top-full z-50 mt-2 rounded-xl border border-border bg-card p-3 shadow-2xl">
-        <p className="truncate text-xs font-semibold" title={job.fileName}>{job.fileName}</p>
-        <p className="mt-1 text-[11px] text-muted-foreground">
-          {job.status === 'generating' ? 'Generating ' + label + '...' : job.status === 'ready' ? label + ' ready' : 'Could not generate ' + label}
-        </p>
-        {job.status === 'generating' && (
-          <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-secondary">
-            <div className={`h-full rounded-full bg-primary transition-all duration-300 ${progressClass}`} />
-          </div>
-        )}
-        {job.status === 'ready' && job.result && (
-          <button type="button" onClick={() => setGeneratedPanel({ fileName: job.fileName, kind: job.kind, result: job.result! })}
-            className="mt-3 w-full rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground hover:opacity-90">
-            Open {label}
-          </button>
-        )}
-        {job.status === 'error' && <p className="mt-2 text-[11px] text-red-300">{job.error}</p>}
-      </div>
-    );
-  };
-
   const kitCard = (kit: LocalKit) => (
     <div key={kit.id} className="group rounded-xl border border-border bg-card p-4 hover:border-primary/40">
       <button type="button" onClick={() => window.location.assign('/kit/' + kit.id)} className="w-full text-left">
@@ -2044,9 +1943,6 @@ export default function FilesPage() {
           <div className="relative">
             <button type="button" onClick={() => setMenu(menu === 'doc:' + document.id ? null : 'doc:' + document.id)} className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary" aria-label="More options"><MoreHorizontal size={14}/></button>
             {menu === 'doc:' + document.id && <div className="absolute right-0 top-8 z-20 w-40 rounded-lg border border-border bg-card p-1 shadow-xl">
-              <button type="button" onClick={() => void runCardGeneration('document:' + document.id, document.title, 'flashcards', async () => extractDocumentText(document.content))} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary">Generate Flashcards</button>
-              <button type="button" onClick={() => void runCardGeneration('document:' + document.id, document.title, 'quiz', async () => extractDocumentText(document.content))} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary">Generate Quiz</button>
-              <button type="button" onClick={() => void runCardGeneration('document:' + document.id, document.title, 'studyPlan', async () => extractDocumentText(document.content))} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary">Generate Study Plan</button>
               <button type="button" onClick={() => openMoveDialog({kind:'document',id:document.id,name:document.title,currentFolderId:document.folder_id})} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><Move size={13}/> Move</button>
               <button type="button" onClick={() => { const next = window.prompt('Rename document', document.title)?.trim(); if (next && next !== document.title) void (async () => { setBusy(true); try { await api(`/rest/v1/documents?id=eq.${document.id}`, { method: 'PATCH', body: JSON.stringify({ title: next }) }); setDocuments(prev => prev.map(item => item.id === document.id ? { ...item, title: next } : item)); } catch (e) { setError(e instanceof Error ? e.message : 'Could not rename document.'); } finally { setBusy(false); } })(); setMenu(null); }} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><Pencil size={13}/> Rename</button>
               <button type="button" onClick={() => { setDialog({ kind:'document-share', id:document.id }); setDialogValue(''); setSharedUser([]); setMenu(null); }} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><Share2 size={13}/> Share</button>
@@ -2055,7 +1951,6 @@ export default function FilesPage() {
           </div>
         </div>
       )}
-      {generationPopup('document:' + document.id)}
     </div>
   );
 
@@ -2107,18 +2002,12 @@ export default function FilesPage() {
                   <button type="button" onClick={() => { void download(file); setMenu(null); }} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><Download size={13}/> Download</button>
                   <button type="button" onClick={() => { setEditingItem({kind:'file',id:file.id}); setEditingValue(file.name); setMenu(null); }} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><Pencil size={13}/> Rename</button>
                   <button type="button" onClick={() => { setDialog({ kind:'share', fileId:file.id }); setDialogValue(''); setMenu(null); }} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><Share2 size={13}/> Share</button>
-                  {isPdf && <>
-                    <button type="button" onClick={() => void runCardGeneration('file:' + file.id, file.name, 'flashcards', () => readPdfText(file))} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary">Generate Flashcards</button>
-                    <button type="button" onClick={() => void runCardGeneration('file:' + file.id, file.name, 'quiz', () => readPdfText(file))} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary">Generate Quiz</button>
-                    <button type="button" onClick={() => void runCardGeneration('file:' + file.id, file.name, 'studyPlan', () => readPdfText(file))} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary">Generate Study Plan</button>
-                  </>}
                   <button type="button" onClick={() => { setMenu(null); setDeleteDialog({ kind: 'file', id: file.id, name: file.name }); }} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs text-red-300 hover:bg-secondary"><Trash2 size={13}/> Delete</button>
                 </div>
               )}
             </div>
           )}
         </div>
-        {isPdf && generationPopup('file:' + file.id)}
       </div>
     );
   };
@@ -2187,23 +2076,6 @@ export default function FilesPage() {
 
       {modal?.url && <FileViewer file={modal.file} src={modal.url} onClose={() => setModal(null)} onAnnotationSaved={(fileId) => setAnnotatedFileIds(previous => new Set(previous).add(fileId))} />}
 
-      <aside
-        aria-hidden={!generatedPanel}
-        className={`fixed inset-y-0 right-0 z-[130] flex w-full max-w-xl flex-col border-l border-border bg-card shadow-2xl transition-transform duration-300 ${generatedPanel ? 'translate-x-0' : 'pointer-events-none translate-x-full'}`}
-      >
-        {generatedPanel && <>
-          <header className="flex shrink-0 items-start justify-between gap-4 border-b border-border px-5 py-4">
-            <div className="min-w-0">
-              <h2 className="text-base font-semibold">{generatedPanel.kind === 'flashcards' ? 'Flashcards' : generatedPanel.kind === 'quiz' ? 'Quiz' : 'Study Plan'}</h2>
-              <p className="mt-1 truncate text-xs text-muted-foreground" title={generatedPanel.fileName}>{generatedPanel.fileName}</p>
-            </div>
-            <button type="button" onClick={() => setGeneratedPanel(null)} className="rounded-lg p-2 text-muted-foreground hover:bg-secondary hover:text-foreground" aria-label="Close generated content"><X size={18}/></button>
-          </header>
-          <div className="min-h-0 flex-1 overflow-y-auto p-5">
-            <GeneratedStudyKitView result={generatedPanel.result} kind={generatedPanel.kind} />
-          </div>
-        </>}
-      </aside>
 
       {deleteDialog && <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/30 p-5">
         <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-2xl">
