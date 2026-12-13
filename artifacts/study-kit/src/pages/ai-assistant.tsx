@@ -325,6 +325,7 @@ export default function AiAssistantPage() {
   const [sourceText, setSourceText] = useState('');
   const [sourceImageDataUrl, setSourceImageDataUrl] = useState('');
   const [sourceName, setSourceName] = useState('');
+  const [sourceFileId, setSourceFileId] = useState('');
   const [annotationContext, setAnnotationContext] = useState('');
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [libraryItems, setLibraryItems] = useState<LibraryItem[]>([]);
@@ -473,6 +474,7 @@ export default function AiAssistantPage() {
       setSourceText(text.slice(0, 24000));
       setSourceImageDataUrl(image);
       setSourceName(item.name);
+      setSourceFileId(item.file?.id || '');
       setReportAssignmentName('');
       setRubric(null);
       setGradeResult(null);
@@ -503,6 +505,7 @@ export default function AiAssistantPage() {
       setSourceText(text.slice(0, 24000));
       setSourceImageDataUrl(image);
       setSourceName(file.name);
+      setSourceFileId('');
       setReportAssignmentName('');
       setAnnotationContext(await findLaptopFileAnnotations(file.name));
       setRubric(null);
@@ -552,6 +555,7 @@ export default function AiAssistantPage() {
       type: 'grade-report',
       assignmentName,
       sourceFileName: sourceName,
+      sourceFileId,
       sourceFileContent: sourceText,
       annotations: annotationContext,
       rubric,
@@ -671,16 +675,17 @@ export default function AiAssistantPage() {
         window.location.assign('/kit/' + kit.id); return;
       }
       setCreateProgress('Writing and checking your document…');
-      const response = await fetch('/api/generate-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction: instruction || 'Create a clear study guide from the supplied source material.', source: combined, sourceName, imageDataUrl: sourceImageDataUrl || undefined, profile: { age: user.age ?? null, grade: user.grade || 'Not provided' } }) });
+      const response = await fetch('/api/generate-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction: instruction || 'Create a clear study guide from the supplied source material.', source: combined, sourceName, sourceFileId, imageDataUrl: sourceImageDataUrl || undefined, profile: { age: user.age ?? null, grade: user.grade || 'Not provided' } }) });
       const payload = await response.json().catch(() => null);
       if (!response.ok || !payload?.document || payload.document.type !== 'doc') throw new Error('Generation failed. Please try again.');
       setCreateProgress('Saving your document…');
       const title = String(payload.title || instruction || 'Study Material').slice(0, 120);
+      const documentContent = { ...payload.document, attrs: { ...(payload.document.attrs || {}), sourceFileId: sourceFileId || null, sourceFileName: sourceName || null } };
       const rootResponse = await authenticatedFetch(SUPABASE_URL + '/rest/v1/folders?select=id&owner_id=eq.' + encodeURIComponent(user.id) + '&parent_folder_id=is.null&name=eq.My%20Files&limit=1', { headers: { apikey: SUPABASE_ANON_KEY } });
       let roots = await rootResponse.json().catch(() => []); if (!rootResponse.ok) throw new Error('Generation failed. Please try again.');
       let folderId = roots?.[0]?.id;
       if (!folderId) { const createRoot = await authenticatedFetch(SUPABASE_URL + '/rest/v1/folders?select=id', { method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation' }, body: JSON.stringify({ name: 'My Files', owner_id: user.id, parent_folder_id: null }) }); roots = await createRoot.json().catch(() => []); if (!createRoot.ok || !roots?.[0]?.id) throw new Error('Generation failed. Please try again.'); folderId = roots[0].id; }
-      const created = await authenticatedFetch(SUPABASE_URL + '/rest/v1/documents?select=id', { method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation' }, body: JSON.stringify({ title, content: payload.document, owner_id: user.id, folder_id: folderId }) });
+      const created = await authenticatedFetch(SUPABASE_URL + '/rest/v1/documents?select=id', { method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation' }, body: JSON.stringify({ title, content: documentContent, owner_id: user.id, folder_id: folderId }) });
       const rows = await created.json().catch(() => []); if (!created.ok || !rows?.[0]?.id) throw new Error('Generation failed. Please try again.');
       window.location.assign('/document/' + rows[0].id);
     } catch { setCreateError('Generation failed. Please try again.'); setCreateProgress(''); }
@@ -750,6 +755,7 @@ export default function AiAssistantPage() {
         if (report?.type !== 'grade-report' || !report.rubric || !report.grade) throw new Error('This file does not contain a valid Grade Report.');
         setReportAssignmentName(String(report.assignmentName || file.name.replace(/ - Grade Report\\.json$/i, '')));
         setSourceName(String(report.sourceFileName || ''));
+        setSourceFileId(String(report.sourceFileId || ''));
         setSourceText(String(report.sourceFileContent || ''));
         setAnnotationContext(String(report.annotations || ''));
         setRubric(report.rubric as Rubric);
@@ -809,7 +815,7 @@ export default function AiAssistantPage() {
                   <button type="button" onClick={() => { void loadLibrary(); }} disabled={createBusy || loadingLibrary} className="focus-ring inline-flex h-9 items-center gap-2 rounded-lg border border-border px-3 text-sm hover:bg-secondary"><FolderOpen size={15}/> Choose from Files</button>
                   <button type="button" onClick={() => fileInputRef.current?.click()} disabled={createBusy} className="focus-ring inline-flex h-9 items-center gap-2 rounded-lg border border-border px-3 text-sm hover:bg-secondary"><Upload size={15}/> Upload file</button>
                   {sourceName && <span className="max-w-[240px] truncate rounded-md bg-secondary px-2.5 py-2 text-xs text-muted-foreground" title={sourceName}>{sourceName}</span>}
-                  {sourceName && <button type="button" onClick={() => { setSourceName(''); setSourceText(''); setSourceImageDataUrl(''); setAnnotationContext(''); }} className="rounded-md p-2 text-muted-foreground hover:bg-secondary" aria-label="Remove attached file"><X size={14}/></button>}
+                  {sourceName && <button type="button" onClick={() => { setSourceName(''); setSourceFileId(''); setSourceText(''); setSourceImageDataUrl(''); setAnnotationContext(''); }} className="rounded-md p-2 text-muted-foreground hover:bg-secondary" aria-label="Remove attached file"><X size={14}/></button>}
                 </div>
                 <button type="button" onClick={() => void createStudyMaterial()} disabled={createBusy || (!createPrompt.trim() && !sourceText.trim() && !sourceImageDataUrl)} className="focus-ring inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-5 text-sm font-semibold text-primary-foreground disabled:opacity-50">{createBusy ? <Loader2 size={15} className="animate-spin"/> : <FileText size={15}/>} {createBusy ? 'Generating…' : 'Generate'}</button>
               </div>
@@ -837,7 +843,7 @@ export default function AiAssistantPage() {
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
-                  <button type="button" onClick={() => { setSourceText(''); setSourceImageDataUrl(''); setSourceName(''); setAnnotationContext(''); setRubric(null); setGradeResult(null); setGradeCompletedAt(''); setReportAssignmentName(''); setChatMessages([]); setNotice(''); setError(''); }} className="focus-ring inline-flex h-9 items-center gap-1.5 rounded-lg border border-border px-3 text-sm font-medium hover:bg-secondary">
+                  <button type="button" onClick={() => { setSourceText(''); setSourceImageDataUrl(''); setSourceName(''); setSourceFileId(''); setAnnotationContext(''); setRubric(null); setGradeResult(null); setGradeCompletedAt(''); setReportAssignmentName(''); setChatMessages([]); setNotice(''); setError(''); }} className="focus-ring inline-flex h-9 items-center gap-1.5 rounded-lg border border-border px-3 text-sm font-medium hover:bg-secondary">
                     <X size={14} /> Remove
                   </button>
                   <button type="button" onClick={() => { setLibraryOpen(true); void loadLibrary(); }} disabled={busy || loadingLibrary} className="focus-ring inline-flex h-9 items-center gap-1.5 rounded-lg border border-border px-3 text-sm font-medium hover:bg-secondary disabled:opacity-50">
