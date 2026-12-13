@@ -901,7 +901,7 @@ export default function AiAssistantPage() {
                     <div className="flex flex-wrap items-center gap-2">
                       <button type="button" onClick={() => setShowInteractiveCode(value => !value)} className="rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-secondary">{showInteractiveCode ? 'Hide code' : 'View code'}</button>
                       <button type="button" onClick={() => void createStudyMaterial()} disabled={createBusy} className="rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-secondary disabled:opacity-50">Regenerate</button>
-                      <button type="button" onClick={() => void saveInteractiveMaterial()} disabled={interactiveSaving} className="rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-50">{interactiveSaving ? 'Saving…' : 'Save to Files'}</button>
+                      <button type="button" onClick={() => void saveInteractiveMaterial()} disabled={interactiveSaving || createBusy} className="rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-50">{interactiveSaving ? 'Saving…' : 'Save to Files'}</button>
                     </div>
                   </div>
                   {showInteractiveCode ? (
