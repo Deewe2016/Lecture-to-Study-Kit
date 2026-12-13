@@ -654,24 +654,26 @@ export default function AiAssistantPage() {
         const hasFileText = Boolean(material && !sourceImageDataUrl);
         const hasPastedSource = Boolean(!sourceName && instruction.length > 120);
         let sourceForKit = hasFileText || hasPastedSource ? combined : '';
-        if (sourceImageDataUrl) {
-          const extractResponse = await fetch('/api/generate-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction: 'Transcribe and organize the readable educational content in this image into accurate source notes.', source: annotationContext, sourceName, sourceFileId, imageDataUrl: sourceImageDataUrl, profile: { age: user.age ?? null, grade: user.grade || 'Not provided' } }) });
-          const extracted = await extractResponse.json().catch(() => null);
-          if (!extractResponse.ok || !extracted?.document) throw new Error('Generation failed. Please try again.');
-          sourceForKit = flattenDocument(extracted.document).slice(0, 48000);
+        if (sourceImageDataUrl || !sourceForKit || sourceForKit.length < 200) {
+          const noteInstruction = sourceImageDataUrl
+            ? 'Transcribe and organize the readable educational content in this image into accurate source notes.'
+            : sourceForKit
+              ? 'Expand these short source notes into detailed, accurate study notes. Preserve the supplied facts and add only clearly supported explanations.'
+              : 'Create detailed, accurate study notes about this topic: ' + instruction + '. Include key concepts, definitions, important facts, and examples suitable for the student's grade.';
+          const noteResponse = await fetch('/api/generate-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction: noteInstruction, source: sourceForKit || annotationContext, sourceName, sourceFileId, sourceUrl, imageDataUrl: sourceImageDataUrl || undefined, profile: { age: user.age ?? null, grade: user.grade || 'Not provided' } }) });
+          const notePayload = await noteResponse.json().catch(() => null);
+          if (!noteResponse.ok || !notePayload?.document) throw new Error('Generation failed. Please try again.');
+          sourceForKit = flattenDocument(notePayload.document).slice(0, 48000);
         }
-        let payload: any = null;
-        for (let attempt = 0; attempt < 3; attempt += 1) {
-          const response = await fetch('/api/generate-kit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, prompt: sourceForKit ? '' : instruction, planDays: 7, syllabus: 'Student age: ' + (user.age ?? 'not provided') + '; school grade: ' + (user.grade || 'not provided') + '. Calibrate vocabulary and difficulty to this level, and use the language of the student's request unless they ask for another language.', materials: sourceForKit ? [{ name: sourceName || 'Pasted study material', kind: 'notes', text: sourceForKit }] : [] }) });
-          const candidate = await response.json().catch(() => null);
-          const cards = Array.isArray(candidate?.flashcards) ? candidate.flashcards : [];
-          const questions = Array.isArray(candidate?.questions) ? candidate.questions : [];
-          const validCards = cards.length > 0 && cards.every((card: any) => typeof card?.front === 'string' && card.front.trim() && typeof card?.back === 'string' && card.back.trim());
-          const validQuestions = questions.length > 0 && questions.every((question: any) => typeof question?.prompt === 'string' && question.prompt.trim() && Array.isArray(question.options) && question.options.length >= 2 && Number.isInteger(Number(question.answer)) && Number(question.answer) >= 0 && Number(question.answer) < question.options.length);
-          if (response.ok && (kind === 'flashcards' ? validCards : validQuestions)) { payload = candidate; break; }
-        }
-        if (!payload) throw new Error('Generation failed. Please try again.');
-        const kit: StoredKit = { id: crypto.randomUUID(), title, courseLabel: 'AI-generated study material', overview: String(payload.overview || ''), chapters: Array.isArray(payload.chapters) ? payload.chapters : [], reviewPlan: Array.isArray(payload.reviewPlan) ? payload.reviewPlan : [], questions: Array.isArray(payload.questions) ? payload.questions : [], flashcards: Array.isArray(payload.flashcards) ? payload.flashcards : [], materials: sourceForKit ? [{ name: sourceName || 'Pasted study material', kind: 'notes', text: sourceForKit }] : [], createdAt: new Date().toISOString() };
+        if (sourceForKit.length < 200) throw new Error('Generation failed. Please try again.');
+        const response = await fetch('/api/generate-kit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, planDays: 7, syllabus: 'Student age: ' + (user.age ?? 'not provided') + '; school grade: ' + (user.grade || 'not provided') + '. Calibrate vocabulary and difficulty to this level, and use the language of the student request unless they ask for another language.', materials: [{ name: sourceName || 'Pasted study material', kind: 'notes', text: sourceForKit }] }) });
+        const payload = await response.json().catch(() => null);
+        const cards = Array.isArray(payload?.flashcards) ? payload.flashcards : [];
+        const questions = Array.isArray(payload?.questions) ? payload.questions : [];
+        const validCards = cards.length > 0 && cards.every((card: any) => typeof card?.front === 'string' && card.front.trim() && typeof card?.back === 'string' && card.back.trim());
+        const validQuestions = questions.length > 0 && questions.every((question: any) => typeof question?.prompt === 'string' && question.prompt.trim() && Array.isArray(question.options) && question.options.length >= 2 && Number.isInteger(Number(question.answer)) && Number(question.answer) >= 0 && Number(question.answer) < question.options.length);
+        if (!response.ok || (kind === 'flashcards' ? !validCards : !validQuestions)) throw new Error('Generation failed. Please try again.');
+        const kit: StoredKit = { id: crypto.randomUUID(), title, courseLabel: 'AI-generated study material', overview: String(payload.overview || ''), chapters: Array.isArray(payload.chapters) ? payload.chapters : [], reviewPlan: Array.isArray(payload.reviewPlan) ? payload.reviewPlan : [], questions, flashcards: cards, materials: [{ name: sourceName || 'Pasted study material', kind: 'notes', text: sourceForKit }], createdAt: new Date().toISOString() };
         const raw = localStorage.getItem('lecture-study-kits'); const existing = raw ? JSON.parse(raw) : [];
         if (!Array.isArray(existing)) throw new Error('Generation failed. Please try again.');
         localStorage.setItem('lecture-study-kits', JSON.stringify([kit, ...existing.filter((item: any) => item?.id !== kit.id)]));
