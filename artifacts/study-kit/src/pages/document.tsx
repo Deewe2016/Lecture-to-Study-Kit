@@ -168,17 +168,31 @@ async function saveDocument(documentId: string, title: string, content: unknown)
 }
 
 function getInitialContent(content: unknown) {
-  if (content && typeof content === 'object' && 'type' in content && (content as { type?: unknown }).type === 'doc') {
-    return content;
-  }
+  const isTipTapDocument = (value: unknown): value is { type: 'doc'; content: unknown[] } =>
+    Boolean(value && typeof value === 'object' && (value as { type?: unknown }).type === 'doc' && Array.isArray((value as { content?: unknown }).content));
+
+  if (isTipTapDocument(content)) return content;
+
   if (typeof content === 'string' && content.trim()) {
     try {
-      const parsed = JSON.parse(content);
-      if (parsed && typeof parsed === 'object' && parsed.type === 'doc') return parsed;
+      const parsed: unknown = JSON.parse(content);
+      if (isTipTapDocument(parsed)) return parsed;
+      if (parsed && typeof parsed === 'object') {
+        const wrapped = parsed as { document?: unknown; content?: unknown };
+        if (isTipTapDocument(wrapped.document)) return wrapped.document;
+        if (isTipTapDocument(wrapped.content)) return wrapped.content;
+      }
     } catch {
       return '<p></p>';
     }
   }
+
+  if (content && typeof content === 'object') {
+    const wrapped = content as { document?: unknown; content?: unknown };
+    if (isTipTapDocument(wrapped.document)) return wrapped.document;
+    if (isTipTapDocument(wrapped.content)) return wrapped.content;
+  }
+
   return '<p></p>';
 }
 

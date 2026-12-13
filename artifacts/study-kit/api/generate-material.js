@@ -1,82 +1,226 @@
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed." });
+
   const body = req.body || {};
   const instruction = typeof body.instruction === "string" ? body.instruction.trim() : "";
   const source = typeof body.source === "string" ? body.source.trim().slice(0, 48000) : "";
   const sourceName = typeof body.sourceName === "string" ? body.sourceName.trim().slice(0, 180) : "";
   const sourceFileId = typeof body.sourceFileId === "string" ? body.sourceFileId.trim().slice(0, 80) : "";
   const requestedSourceUrl = typeof body.sourceUrl === "string" ? body.sourceUrl.trim().slice(0, 500) : "";
-  const sourceUrl = requestedSourceUrl.startsWith("/document/") || requestedSourceUrl.startsWith("/files?fileId=") ? requestedSourceUrl : sourceFileId ? "/files?fileId=" + encodeURIComponent(sourceFileId) : "/files";
+  const sourceUrl = sourceFileId && (requestedSourceUrl.startsWith("/document/") || requestedSourceUrl.startsWith("/files?fileId="))
+    ? requestedSourceUrl
+    : sourceFileId ? "/files?fileId=" + encodeURIComponent(sourceFileId) : "";
   const imageDataUrl = typeof body.imageDataUrl === "string" && /^data:image\/(png|jpeg);base64,/.test(body.imageDataUrl) ? body.imageDataUrl : "";
   const profile = body.profile && typeof body.profile === "object" ? body.profile : {};
+  const age = Number.isInteger(Number(profile.age)) && Number(profile.age) > 0 ? Number(profile.age) : null;
+  const grade = typeof profile.grade === "string" && profile.grade.trim() ? profile.grade.trim() : "Not provided";
+  const attachedFileName = sourceName && (sourceFileId || imageDataUrl || body.fileAttached === true) ? sourceName : "";
+
   if (!instruction && !source && !imageDataUrl) return res.status(400).json({ error: "Generation failed. Please try again." });
+
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) return res.status(500).json({ error: "Generation failed. Please try again." });
+
+  const isVocabularyRequest = /\b(vocab(?:ulary)?|word\s*list|verbal reasoning|definitions|words)\b/i.test(instruction);
   const system = [
-    "Return only JSON with title and document. document must be a TipTap JSON doc node.",
-    "Allowed nodes: doc, heading, paragraph, text, bulletList, orderedList, listItem, blockquote, hardBreak, table, tableRow, tableHeader, tableCell, taskList, taskItem.",
-    "Allowed marks: bold, italic, underline, link. Never return HTML, scripts, style attributes, or raw markup.",
-    "Use taskList and taskItem with attrs.checked=false for checklists.",
-    "For notebooks, organize notes into sections and include a source reference in every section, naming the source file and page or section where available. Use a link mark with the exact source URL supplied in the user message for each source reference.",
-    "Use only supported TipTap nodes. Avoid empty nodes. Match vocabulary and difficulty to the supplied age and grade, and use the language of the user request unless another language is requested.",
-    "Ground claims in source material. For custom requests, create a useful structured study document."
+    "Create complete, accurate study material in Markdown. Return the actual study material, not JSON and not an explanation of what you would create.",
+    "Use Markdown headings, paragraphs, bullet lists, numbered lists, and GitHub-flavored Markdown tables whenever they make the material clearer.",
+    "Do not include a source URL, file path, or source line unless the user explicitly asks for one.",
+    "Adapt vocabulary, explanations, examples, and difficulty to the student's age and school grade. Keep definitions clear, friendly, and age-appropriate.",
+    isVocabularyRequest
+      ? "For a vocabulary or verbal-reasoning word-list request, start with a clear Markdown heading, then provide a numbered list. Each item must contain one useful word in bold followed by a short, student-friendly definition and, when helpful, a brief example. Include a substantial set of relevant words, not just a few."
+      : "Organize the response with a useful title and clear sections. Include enough detail to fulfill the request, but do not add unrelated material.",
+    "If a source file is supplied, use it as context and do not invent facts that contradict it."
   ].join("\n");
-  const user = "Student age: " + String(profile.age ?? "not provided") + "\nGrade: " + String(profile.grade || "not provided") + "\nSource: " + (sourceName || "not supplied") + "\nSource URL for notebook references: " + sourceUrl + "\nRequest: " + (instruction || "Create a study document from the source.") + "\n\nSOURCE MATERIAL:\n" + source;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+
+  const userParts = [
+    "Student age: " + (age === null ? "not provided" : String(age)),
+    "School grade: " + grade,
+    "Request: " + (instruction || "Create useful study material from the attached source."),
+    source ? "Source material:\n" + source : "",
+    imageDataUrl ? "An image is attached. Read its visible educational content and use it as source material." : "",
+    attachedFileName ? "Attached file name: " + attachedFileName : ""
+  ].filter(Boolean);
+  const userContent = userParts.join("\n\n");
+
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
     try {
-      const userContent = imageDataUrl
-        ? [{ type: "text", text: user + "\n\nRead the attached image as source material. Extract its relevant educational content before creating the requested document." }, { type: "image_url", image_url: { url: imageDataUrl } }]
-        : user;
-      const response = await fetch("https://api.groq.com/openai/v1/chat/completions", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + apiKey }, body: JSON.stringify({ model: imageDataUrl ? "qwen/qwen3.8-27b" : (process.env.GROQ_MODEL || "openai/gpt-oss-20b"), temperature: 0.2, response_format: { type: "json_object" }, messages: [{ role: "system", content: system }, { role: "user", content: userContent }] }) });
-      if (!response.ok) throw new Error("provider request failed");
+      const requestContent = imageDataUrl
+        ? [{ type: "text", text: userContent }, { type: "image_url", image_url: { url: imageDataUrl } }]
+        : userContent;
+      const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + apiKey },
+        body: JSON.stringify({
+          model: imageDataUrl ? "qwen/qwen3.8-27b" : (process.env.GROQ_MODEL || "openai/gpt-oss-20b"),
+          temperature: 0.2,
+          max_completion_tokens: 4096,
+          ...(imageDataUrl ? {} : { reasoning_effort: "low" }),
+          messages: [{ role: "system", content: system }, { role: "user", content: requestContent }]
+        })
+      });
+      if (!response.ok) {
+        const details = await response.text().catch(() => "");
+        throw new Error("Groq HTTP " + response.status + ": " + details.slice(0, 500));
+      }
+
       const payload = await response.json();
-      const parsed = JSON.parse(payload?.choices?.[0]?.message?.content || "");
-      const document = sanitizeDocument(parsed?.document);
-      if (!document) throw new Error("invalid document structure");
-      const title = typeof parsed.title === "string" && parsed.title.trim() ? parsed.title.trim().slice(0, 120) : (instruction || sourceName || "Study Material").slice(0, 120);
+      const choice = payload?.choices?.[0] || {};
+      const messageContent = typeof choice?.message?.content === "string" ? choice.message.content : "";
+      const finishReason = choice?.finish_reason ?? null;
+      console.log("[Study Material] Raw Groq message.content (attempt " + attempt + "):", messageContent);
+      console.log("[Study Material] Groq finish_reason (attempt " + attempt + "):", finishReason);
+
+      if (!messageContent.trim() || finishReason === "length" || messageContent.trim().length < 20) {
+        throw new Error("Groq returned empty or incomplete study material (finish_reason: " + String(finishReason) + ").");
+      }
+
+      const markdown = messageContent.trim();
+      const document = markdownToTipTap(markdown, attachedFileName);
+      const bodyText = extractText(document);
+      if (!document.content?.length || bodyText.trim().length < 20) {
+        throw new Error("Generated study material was empty after Markdown conversion.");
+      }
+
+      const firstHeading = markdown.match(/^#\s+(.+)$/m)?.[1]?.trim();
+      const title = (firstHeading || instruction || sourceName || "Study Material").replace(/^#+\s*/, "").slice(0, 120);
       return res.status(200).json({ title, document });
-    } catch (error) { console.error("[Study Material] Generation attempt " + (attempt + 1) + " failed:", error instanceof Error ? error.message : error); }
+    } catch (error) {
+      console.error("[Study Material] Generation attempt " + attempt + " failed:", error instanceof Error ? error.message : error);
+    }
   }
+
   return res.status(502).json({ error: "Generation failed. Please try again." });
 }
-function sanitizeDocument(input) {
-  const nodes = new Set(["doc","heading","paragraph","text","bulletList","orderedList","listItem","blockquote","hardBreak","table","tableRow","tableHeader","tableCell","taskList","taskItem"]);
-  const marks = new Set(["bold","italic","underline","link"]); let count = 0;
-  function safeHref(value) { if (typeof value !== "string") return null; try { const url = new URL(value, "https://flexus.local"); return ["https:","http:"].includes(url.protocol) || url.pathname.startsWith("/") ? value : null; } catch { return null; } }
-  function clean(node, depth) {
-    if (!node || typeof node !== "object" || depth > 18 || count++ > 1600 || !nodes.has(node.type)) return null;
-    if (node.type === "text") { if (typeof node.text !== "string" || node.text.length > 12000) return null; const result = { type: "text", text: node.text }; if (Array.isArray(node.marks)) result.marks = node.marks.filter(mark => mark && marks.has(mark.type)).map(mark => mark.type === "link" ? { type: "link", attrs: { href: safeHref(mark.attrs?.href) } } : { type: mark.type }).filter(mark => mark.type !== "link" || mark.attrs.href); return result; }
-    const result = { type: node.type };
-    if (node.type === "heading") result.attrs = { level: [1,2,3].includes(Number(node.attrs?.level)) ? Number(node.attrs.level) : 2 };
-    if (node.type === "taskItem") result.attrs = { checked: node.attrs?.checked === true };
-    if (Array.isArray(node.content)) result.content = node.content.map(child => clean(child, depth + 1)).filter(Boolean);
-    return result;
-  }
-  const allowedChildren = {
-    doc: new Set(["heading","paragraph","bulletList","orderedList","blockquote","table","taskList"]),
-    paragraph: new Set(["text","hardBreak"]),
-    heading: new Set(["text","hardBreak"]),
-    bulletList: new Set(["listItem"]),
-    orderedList: new Set(["listItem"]),
-    taskList: new Set(["taskItem"]),
-    listItem: new Set(["paragraph","bulletList","orderedList","blockquote"]),
-    taskItem: new Set(["paragraph","bulletList","orderedList","blockquote"]),
-    blockquote: new Set(["paragraph","heading","bulletList","orderedList"]),
-    table: new Set(["tableRow"]),
-    tableRow: new Set(["tableHeader","tableCell"]),
-    tableHeader: new Set(["paragraph","heading","bulletList","orderedList"]),
-    tableCell: new Set(["paragraph","heading","bulletList","orderedList"]),
+
+function markdownToTipTap(markdown, sourceFileName) {
+  const lines = String(markdown || "").replace(/\r\n?/g, "\n").split("\n");
+  const content = [];
+  let index = 0;
+
+  const textNode = (value) => ({ type: "text", text: stripInlineMarkdown(value).trim() });
+  const paragraph = (value) => {
+    const node = textNode(value);
+    return node.text ? { type: "paragraph", content: [node] } : null;
   };
-  function valid(node) {
-    if (!node || !nodes.has(node.type)) return false;
-    const children = Array.isArray(node.content) ? node.content : [];
-    if (node.type === "doc" && children.length === 0) return false;
-    if (node.type === "tableRow" && children.length === 0) return false;
-    if (node.type === "text" || node.type === "hardBreak") return !children.length;
-    const allowed = allowedChildren[node.type];
-    return Boolean(allowed) && children.every(child => allowed.has(child.type) && valid(child));
+  const isList = (line) => /^\s*(?:[-*+]\s+|\d+[.)]\s+)/.test(line);
+  const isBlockStart = (line, next) =>
+    /^\s{0,3}#{1,6}\s+/.test(line) ||
+    isList(line) ||
+    /^\s*>/.test(line) ||
+    /^\s*```/.test(line) ||
+    (line.includes("|") && /^\s*\|?\s*:?-{3,}/.test(next || ""));
+
+  while (index < lines.length) {
+    const line = lines[index];
+    if (!line.trim()) { index += 1; continue; }
+
+    const heading = line.match(/^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/);
+    if (heading) {
+      const node = paragraph(heading[2]);
+      if (node) content.push({ type: "heading", attrs: { level: Math.min(3, heading[1].length) }, content: node.content });
+      index += 1;
+      continue;
+    }
+
+    if (line.includes("|") && index + 1 < lines.length && /^\s*\|?\s*:?-{3,}/.test(lines[index + 1])) {
+      const tableRows = [line];
+      index += 2;
+      while (index < lines.length && lines[index].includes("|") && lines[index].trim()) {
+        tableRows.push(lines[index]);
+        index += 1;
+      }
+      const rows = tableRows.map((row, rowIndex) => {
+        const cells = splitTableRow(row).map((cell) => {
+          const node = paragraph(cell) || { type: "paragraph", content: [{ type: "text", text: " " }] };
+          return { type: rowIndex === 0 ? "tableHeader" : "tableCell", content: [node] };
+        });
+        return { type: "tableRow", content: cells };
+      });
+      if (rows.length) content.push({ type: "table", content: rows });
+      continue;
+    }
+
+    if (isList(line)) {
+      const ordered = /^\s*\d+[.)]\s+/.test(line);
+      const listItems = [];
+      while (index < lines.length && isList(lines[index]) && /^\s*\d+[.)]\s+/.test(lines[index]) === ordered) {
+        const itemText = lines[index].replace(/^\s*(?:[-*+]\s+|\d+[.)]\s+)/, "");
+        const node = paragraph(itemText);
+        if (node) listItems.push({ type: "listItem", content: [node] });
+        index += 1;
+      }
+      if (listItems.length) content.push({ type: ordered ? "orderedList" : "bulletList", content: listItems });
+      continue;
+    }
+
+    if (/^\s*>/.test(line)) {
+      const quoteLines = [];
+      while (index < lines.length && /^\s*>/.test(lines[index])) {
+        quoteLines.push(lines[index].replace(/^\s*>\s?/, ""));
+        index += 1;
+      }
+      const node = paragraph(quoteLines.join(" "));
+      if (node) content.push({ type: "blockquote", content: [node] });
+      continue;
+    }
+
+    if (/^\s*```/.test(line)) {
+      index += 1;
+      const codeLines = [];
+      while (index < lines.length && !/^\s*```/.test(lines[index])) {
+        codeLines.push(lines[index]);
+        index += 1;
+      }
+      if (index < lines.length) index += 1;
+      const node = paragraph(codeLines.join("\n"));
+      if (node) content.push(node);
+      continue;
+    }
+
+    const paragraphLines = [line.trim()];
+    index += 1;
+    while (index < lines.length && lines[index].trim() && !isBlockStart(lines[index], lines[index + 1])) {
+      paragraphLines.push(lines[index].trim());
+      index += 1;
+    }
+    const node = paragraph(paragraphLines.join(" "));
+    if (node) content.push(node);
   }
-  if (!input || input.type !== "doc" || !Array.isArray(input.content)) return null;
-  const document = clean(input, 0);
-  return document?.type === "doc" && valid(document) ? document : null;
+
+  if (!content.length) {
+    const fallback = String(markdown || "").split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean);
+    for (const part of fallback) {
+      const node = paragraph(part);
+      if (node) content.push(node);
+    }
+  }
+
+  if (sourceFileName) {
+    content.push({ type: "paragraph", content: [{ type: "text", text: "Source: " + sourceFileName }] });
+  }
+
+  return { type: "doc", content };
+}
+
+function splitTableRow(row) {
+  return row.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim().replace(/\\\|/g, "|"));
+}
+
+function stripInlineMarkdown(value) {
+  return String(value || "")
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1")
+    .replace(/\*\*(.+?)\*\*/g, "$1")
+    .replace(/__(.+?)__/g, "$1")
+    .replace(/(?<!\*)\*([^*]+)\*(?!\*)/g, "$1")
+    .replace(/(?<!_)_([^_]+)_(?!_)/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\\([\\`*_{}\[\]()#+\-.!>])/g, "$1");
+}
+
+function extractText(node) {
+  if (!node || typeof node !== "object") return "";
+  return (typeof node.text === "string" ? node.text : "") +
+    (Array.isArray(node.content) ? node.content.map(extractText).join("\n") : "");
 }
