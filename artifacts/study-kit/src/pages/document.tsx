@@ -284,7 +284,8 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
           let bottom = rect.bottom - rootRect.top;
 
           if (bottom > pageEnd + 0.5 && top < pageEnd) {
-            const gap = pageEnd + PAGE_STEP - top;
+            const nextPageStart = pageEnd + PAGE_STEP - PAGE_CONTENT_HEIGHT;
+            const gap = nextPageStart - top;
             if (gap > 0) node.style.marginTop = gap + 'px';
             bottom = node.getBoundingClientRect().bottom - rootRect.top;
             pageEnd += PAGE_STEP;
