@@ -61,6 +61,16 @@ const FontSize = Extension.create({
   },
 });
 
+const SourceMetadata = Extension.create({
+  name: 'sourceMetadata',
+  addGlobalAttributes() {
+    return [{ types: ['doc'], attributes: {
+      sourceFileId: { default: null, parseHTML: element => element.getAttribute('data-source-file-id'), renderHTML: attributes => attributes.sourceFileId ? { 'data-source-file-id': attributes.sourceFileId } : {} },
+      sourceFileName: { default: null, parseHTML: element => element.getAttribute('data-source-file-name'), renderHTML: attributes => attributes.sourceFileName ? { 'data-source-file-name': attributes.sourceFileName } : {} },
+    } }];
+  },
+});
+
 const TaskList = TiptapNode.create({
   name: 'taskList', group: 'block', content: 'taskItem+',
   parseHTML() { return [{ tag: 'ul[data-type="taskList"]' }]; },
@@ -212,6 +222,7 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
     immediatelyRender: false,
     extensions: [
       StarterKit,
+      SourceMetadata,
       TaskList,
       TaskItem,
       TableNode,
