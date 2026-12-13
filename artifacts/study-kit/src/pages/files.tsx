@@ -887,7 +887,7 @@ function InteractiveHtmlFileViewer({ src, title }: { src: string; title: string 
         return response.text();
       })
       .then(content => {
-        if (!/<body\\b[^>]*>[\\s\\S]*?<\\/body>/i.test(content)) throw new Error('Invalid interactive material.');
+        if (!/<body\b[^>]*>[\s\S]*?<\/body>/i.test(content)) throw new Error('Invalid interactive material.');
         setHtml(content);
       })
       .catch(error => {
