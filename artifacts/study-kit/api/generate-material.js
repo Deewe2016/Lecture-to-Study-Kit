@@ -165,16 +165,21 @@ function markdownToTipTap(markdown, sourceFileName) {
       continue;
     }
 
-    if (/^\s*```/.test(line)) {
+    const codeFence = line.match(/^\s*\`\`\`\s*([a-zA-Z0-9_+#.-]*)\s*$/);
+    if (codeFence) {
+      const language = codeFence[1] || null;
       index += 1;
       const codeLines = [];
-      while (index < lines.length && !/^\s*```/.test(lines[index])) {
+      while (index < lines.length && !/^\s*\`\`\`\s*$/.test(lines[index])) {
         codeLines.push(lines[index]);
         index += 1;
       }
       if (index < lines.length) index += 1;
-      const node = paragraph(codeLines.join("\n"));
-      if (node) content.push(node);
+      content.push({
+        type: "codeBlock",
+        attrs: { language },
+        content: codeLines.length ? [{ type: "text", text: codeLines.join("\n") }] : []
+      });
       continue;
     }
 
