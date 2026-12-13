@@ -644,8 +644,10 @@ export default function AiAssistantPage() {
       if (kind !== 'document') {
         setCreateProgress(kind === 'flashcards' ? 'Creating interactive flashcards…' : 'Creating an interactive quiz…');
         const title = instruction.replace(/^(make|create|generate|build)\s+/i, '').slice(0, 90) || sourceName || 'Study material';
-        let sourceForKit = combined;
-        if (sourceImageDataUrl && !material) {
+        const hasFileText = Boolean(material && !sourceImageDataUrl);
+        const hasPastedSource = Boolean(!sourceName && instruction.length > 220);
+        let sourceForKit = hasFileText || hasPastedSource ? combined : '';
+        if (sourceImageDataUrl) {
           const extractResponse = await fetch('/api/generate-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction: 'Transcribe and organize the readable educational content in this image into accurate source notes.', source: '', sourceName, imageDataUrl: sourceImageDataUrl, profile: { age: user.age ?? null, grade: user.grade || 'Not provided' } }) });
           const extracted = await extractResponse.json().catch(() => null);
           if (!extractResponse.ok || !extracted?.document) throw new Error('Generation failed. Please try again.');
