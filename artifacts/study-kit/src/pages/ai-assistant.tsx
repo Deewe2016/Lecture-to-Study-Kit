@@ -559,6 +559,7 @@ export default function AiAssistantPage() {
       assignmentName,
       sourceFileName: sourceName,
       sourceFileId,
+      sourceUrl,
       sourceFileContent: sourceText,
       annotations: annotationContext,
       rubric,
@@ -763,7 +764,7 @@ export default function AiAssistantPage() {
         setReportAssignmentName(String(report.assignmentName || file.name.replace(/ - Grade Report\\.json$/i, '')));
         setSourceName(String(report.sourceFileName || ''));
         setSourceFileId(String(report.sourceFileId || ''));
-        setSourceUrl(report.sourceFileId ? '/files?fileId=' + encodeURIComponent(String(report.sourceFileId)) : '');
+        setSourceUrl(String(report.sourceUrl || (report.sourceFileId ? '/files?fileId=' + encodeURIComponent(String(report.sourceFileId)) : '')));
         setSourceText(String(report.sourceFileContent || ''));
         setAnnotationContext(String(report.annotations || ''));
         setRubric(report.rubric as Rubric);
