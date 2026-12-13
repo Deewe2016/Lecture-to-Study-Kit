@@ -829,3 +829,13 @@ img, video, canvas, svg { max-width: 100%; }
     outline-color: var(--accent);
   }
 }
+
+/* Structured study material nodes in the TipTap document editor. */
+.document-editor-workspace .document-table { width: 100%; border-collapse: collapse; margin: 1rem 0; }
+.document-editor-workspace .document-table-cell,
+.document-editor-workspace .document-table-header { border: 1px solid hsl(var(--border)); padding: 0.55rem 0.7rem; vertical-align: top; }
+.document-editor-workspace .document-table-header { background: hsl(var(--muted)); font-weight: 600; }
+.document-editor-workspace .document-task-list { list-style: none; padding-left: 0; }
+.document-editor-workspace .document-task-item { display: flex; align-items: flex-start; gap: 0.55rem; margin: 0.35rem 0; }
+.document-editor-workspace .document-task-item > input { margin-top: 0.35rem; flex: 0 0 auto; }
+.document-editor-workspace .document-task-content { min-width: 0; flex: 1; }
