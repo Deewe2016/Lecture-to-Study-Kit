@@ -649,10 +649,10 @@ export default function AiAssistantPage() {
         setCreateProgress(kind === 'flashcards' ? 'Creating interactive flashcards…' : 'Creating an interactive quiz…');
         const title = instruction.replace(/^(make|create|generate|build)\s+/i, '').slice(0, 90) || sourceName || 'Study material';
         const hasFileText = Boolean(material && !sourceImageDataUrl);
-        const hasPastedSource = Boolean(!sourceName && instruction.length > 220);
+        const hasPastedSource = Boolean(!sourceName && instruction.length > 120);
         let sourceForKit = hasFileText || hasPastedSource ? combined : '';
         if (sourceImageDataUrl) {
-          const extractResponse = await fetch('/api/generate-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction: 'Transcribe and organize the readable educational content in this image into accurate source notes.', source: '', sourceName, imageDataUrl: sourceImageDataUrl, profile: { age: user.age ?? null, grade: user.grade || 'Not provided' } }) });
+          const extractResponse = await fetch('/api/generate-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction: 'Transcribe and organize the readable educational content in this image into accurate source notes.', source: annotationContext, sourceName, sourceFileId, imageDataUrl: sourceImageDataUrl, profile: { age: user.age ?? null, grade: user.grade || 'Not provided' } }) });
           const extracted = await extractResponse.json().catch(() => null);
           if (!extractResponse.ok || !extracted?.document) throw new Error('Generation failed. Please try again.');
           sourceForKit = flattenDocument(extracted.document).slice(0, 48000);
@@ -809,6 +809,7 @@ export default function AiAssistantPage() {
             <section className="rounded-xl border border-border bg-card p-5">
               <h2 className="text-lg font-semibold">Create Study Material</h2>
               <p className="mt-1 text-sm text-muted-foreground">Describe what you want to make, paste notes, or attach a source file.</p>
+              <input ref={fileInputRef} type="file" accept=".pdf,.docx,.pptx,.xlsx,.txt,.md,.json,.csv,.png,.jpg,.jpeg" className="hidden" onChange={chooseUpload} />
               <textarea value={createPrompt} onChange={event => setCreatePrompt(event.target.value)} rows={9} disabled={createBusy} placeholder="For example: Make a study guide on photosynthesis, create a checklist for my history project, or make 15 flashcards about fractions." className="focus-ring mt-4 w-full resize-y rounded-lg border border-input bg-background px-4 py-3 text-sm leading-6 outline-none placeholder:text-muted-foreground disabled:opacity-60" />
               <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
