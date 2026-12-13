@@ -9,7 +9,7 @@ import { Color } from '@tiptap/extension-color';
 import { TextStyle } from '@tiptap/extension-text-style';
 import { Highlight } from '@tiptap/extension-highlight';
 import FontFamily from '@tiptap/extension-font-family';
-import { Extension } from '@tiptap/core';
+import { Extension, Node as TiptapNode, mergeAttributes } from '@tiptap/core';
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Highlighter, Image as ImageIcon, Link as LinkIcon, List, ListIndentDecrease, ListIndentIncrease, ListOrdered, Redo, Strikethrough, Underline as UnderlineIcon, Undo } from 'lucide-react';
 import { getAccessToken } from '@/lib/auth';
 import SelectionAIToolbar from '@/components/selection-ai-toolbar';
@@ -61,6 +61,33 @@ const FontSize = Extension.create({
   },
 });
 
+const TaskList = TiptapNode.create({
+  name: 'taskList', group: 'block', content: 'taskItem+',
+  parseHTML() { return [{ tag: 'ul[data-type="taskList"]' }]; },
+  renderHTML({ HTMLAttributes }) { return ['ul', mergeAttributes(HTMLAttributes, { 'data-type': 'taskList', class: 'document-task-list' }), 0]; },
+});
+
+const TaskItem = TiptapNode.create({
+  name: 'taskItem', content: 'paragraph block*', defining: true,
+  addAttributes() { return { checked: { default: false, parseHTML: element => element.getAttribute('data-checked') === 'true', renderHTML: attributes => ({ 'data-checked': String(attributes.checked === true) }) } }; },
+  parseHTML() { return [{ tag: 'li[data-type="taskItem"]' }]; },
+  renderHTML({ node, HTMLAttributes }) { return ['li', mergeAttributes(HTMLAttributes, { 'data-type': 'taskItem', class: 'document-task-item' }), ['input', { type: 'checkbox', checked: node.attrs.checked ? 'checked' : null, contenteditable: 'false' }], ['div', { class: 'document-task-content' }, 0]]; },
+  addNodeView() {
+    return ({ node, getPos, editor }) => {
+      const dom = document.createElement('li'); dom.className = 'document-task-item'; dom.dataset.type = 'taskItem';
+      const checkbox = document.createElement('input'); checkbox.type = 'checkbox'; checkbox.checked = node.attrs.checked === true; checkbox.setAttribute('aria-label', 'Mark task complete');
+      const content = document.createElement('div'); content.className = 'document-task-content';
+      const onChange = () => { const position = getPos(); if (typeof position === 'number') editor.commands.command(({ tr }) => { tr.setNodeMarkup(position, undefined, { ...node.attrs, checked: checkbox.checked }); return true; }); };
+      checkbox.addEventListener('change', onChange); dom.append(checkbox, content);
+      return { dom, contentDOM: content, update(updated) { if (updated.type !== node.type) return false; checkbox.checked = updated.attrs.checked === true; node = updated; return true; }, destroy() { checkbox.removeEventListener('change', onChange); } };
+    };
+  },
+});
+
+const TableNode = TiptapNode.create({ name: 'table', group: 'block', content: 'tableRow+', tableRole: 'table', parseHTML() { return [{ tag: 'table' }]; }, renderHTML({ HTMLAttributes }) { return ['table', mergeAttributes(HTMLAttributes, { class: 'document-table' }), ['tbody', 0]]; } });
+const TableRowNode = TiptapNode.create({ name: 'tableRow', content: '(tableHeader|tableCell)+', tableRole: 'row', parseHTML() { return [{ tag: 'tr' }]; }, renderHTML({ HTMLAttributes }) { return ['tr', HTMLAttributes, 0]; } });
+const TableCellNode = TiptapNode.create({ name: 'tableCell', content: 'block+', isolating: true, tableRole: 'cell', parseHTML() { return [{ tag: 'td' }]; }, renderHTML({ HTMLAttributes }) { return ['td', mergeAttributes(HTMLAttributes, { class: 'document-table-cell' }), 0]; } });
+const TableHeaderNode = TiptapNode.create({ name: 'tableHeader', content: 'block+', isolating: true, tableRole: 'header_cell', parseHTML() { return [{ tag: 'th' }]; }, renderHTML({ HTMLAttributes }) { return ['th', mergeAttributes(HTMLAttributes, { class: 'document-table-header' }), 0]; } });
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
     fontSize: {
@@ -185,6 +212,12 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
     immediatelyRender: false,
     extensions: [
       StarterKit,
+      TaskList,
+      TaskItem,
+      TableNode,
+      TableRowNode,
+      TableCellNode,
+      TableHeaderNode,
       TextStyle,
       FontFamily,
       FontSize,
