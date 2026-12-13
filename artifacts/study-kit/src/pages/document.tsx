@@ -67,6 +67,7 @@ const SourceMetadata = Extension.create({
     return [{ types: ['doc'], attributes: {
       sourceFileId: { default: null, parseHTML: element => element.getAttribute('data-source-file-id'), renderHTML: attributes => attributes.sourceFileId ? { 'data-source-file-id': attributes.sourceFileId } : {} },
       sourceFileName: { default: null, parseHTML: element => element.getAttribute('data-source-file-name'), renderHTML: attributes => attributes.sourceFileName ? { 'data-source-file-name': attributes.sourceFileName } : {} },
+      sourceUrl: { default: null, parseHTML: element => element.getAttribute('data-source-url'), renderHTML: attributes => attributes.sourceUrl ? { 'data-source-url': attributes.sourceUrl } : {} },
     } }];
   },
 });
