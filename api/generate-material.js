@@ -45,11 +45,34 @@ function sanitizeDocument(input) {
     const result = { type: node.type };
     if (node.type === "heading") result.attrs = { level: [1,2,3].includes(Number(node.attrs?.level)) ? Number(node.attrs.level) : 2 };
     if (node.type === "taskItem") result.attrs = { checked: node.attrs?.checked === true };
-    if (node.type === "tableCell" || node.type === "tableHeader") result.attrs = { colspan: 1, rowspan: 1, colwidth: null };
     if (Array.isArray(node.content)) result.content = node.content.map(child => clean(child, depth + 1)).filter(Boolean);
-    if (["paragraph","heading"].includes(node.type) && !result.content?.length) result.content = [{ type: "text", text: "" }];
     return result;
   }
+  const allowedChildren = {
+    doc: new Set(["heading","paragraph","bulletList","orderedList","blockquote","table","taskList"]),
+    paragraph: new Set(["text","hardBreak"]),
+    heading: new Set(["text","hardBreak"]),
+    bulletList: new Set(["listItem"]),
+    orderedList: new Set(["listItem"]),
+    taskList: new Set(["taskItem"]),
+    listItem: new Set(["paragraph","bulletList","orderedList","blockquote"]),
+    taskItem: new Set(["paragraph","bulletList","orderedList","blockquote"]),
+    blockquote: new Set(["paragraph","heading","bulletList","orderedList"]),
+    table: new Set(["tableRow"]),
+    tableRow: new Set(["tableHeader","tableCell"]),
+    tableHeader: new Set(["paragraph","heading","bulletList","orderedList"]),
+    tableCell: new Set(["paragraph","heading","bulletList","orderedList"]),
+  };
+  function valid(node) {
+    if (!node || !nodes.has(node.type)) return false;
+    const children = Array.isArray(node.content) ? node.content : [];
+    if (node.type === "doc" && children.length === 0) return false;
+    if (node.type === "tableRow" && children.length === 0) return false;
+    if (node.type === "text" || node.type === "hardBreak") return !children.length;
+    const allowed = allowedChildren[node.type];
+    return Boolean(allowed) && children.every(child => allowed.has(child.type) && valid(child));
+  }
   if (!input || input.type !== "doc" || !Array.isArray(input.content)) return null;
-  const document = clean(input, 0); return document?.type === "doc" && document.content?.length ? document : null;
+  const document = clean(input, 0);
+  return document?.type === "doc" && valid(document) ? document : null;
 }
