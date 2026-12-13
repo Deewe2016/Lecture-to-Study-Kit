@@ -663,7 +663,9 @@ export default function AiAssistantPage() {
           const candidate = await response.json().catch(() => null);
           const cards = Array.isArray(candidate?.flashcards) ? candidate.flashcards : [];
           const questions = Array.isArray(candidate?.questions) ? candidate.questions : [];
-          if (response.ok && (kind === 'flashcards' ? cards.length > 0 : questions.length > 0)) { payload = candidate; break; }
+          const validCards = cards.length > 0 && cards.every((card: any) => typeof card?.front === 'string' && card.front.trim() && typeof card?.back === 'string' && card.back.trim());
+          const validQuestions = questions.length > 0 && questions.every((question: any) => typeof question?.prompt === 'string' && question.prompt.trim() && Array.isArray(question.options) && question.options.length >= 2 && Number.isInteger(Number(question.answer)) && Number(question.answer) >= 0 && Number(question.answer) < question.options.length);
+          if (response.ok && (kind === 'flashcards' ? validCards : validQuestions)) { payload = candidate; break; }
         }
         if (!payload) throw new Error('Generation failed. Please try again.');
         const kit: StoredKit = { id: crypto.randomUUID(), title, courseLabel: 'AI-generated study material', overview: String(payload.overview || ''), chapters: Array.isArray(payload.chapters) ? payload.chapters : [], reviewPlan: Array.isArray(payload.reviewPlan) ? payload.reviewPlan : [], questions: Array.isArray(payload.questions) ? payload.questions : [], flashcards: Array.isArray(payload.flashcards) ? payload.flashcards : [], materials: sourceForKit ? [{ name: sourceName || 'Pasted study material', kind: 'notes', text: sourceForKit }] : [], createdAt: new Date().toISOString() };
