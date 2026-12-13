@@ -312,6 +312,7 @@ export default async function handler(req, res) {
   const planDays = Math.max(1, Math.min(30, Number(input.planDays) || 7));
   const syllabus = typeof input.syllabus === "string" ? input.syllabus : "";
   const overviewLevel = typeof input.overviewLevel === "string" ? input.overviewLevel.toLowerCase() : "standard";
+  const materialType = ["flashcards", "quiz"].includes(input.materialType) ? input.materialType : "";
 
   if (!title || !source) return res.status(400).json({ error: "Add a title and at least one valid material." });
   if (source.length < 200) {
@@ -332,11 +333,19 @@ export default async function handler(req, res) {
         const generated = await generateWithGroq(title, source, syllabus, planDays, overviewLevel);
         console.log("[Groq] Data immediately before quality check:", JSON.stringify(generated, null, 2));
         kit = normalizeKit(generated, title);
+        if (kit && materialType === "flashcards" && kit.flashcards.filter((card) => card.front && card.back).length < 3) {
+          console.error("[Groq] Study material quality check failed: fewer than three complete flashcards.");
+          kit = null;
+        }
+        if (kit && materialType === "quiz" && kit.questions.filter((question) => question.prompt && question.options.length >= 2 && question.answer >= 0 && question.answer < question.options.length).length < 3) {
+          console.error("[Groq] Study material quality check failed: fewer than three valid quiz questions.");
+          kit = null;
+        }
         if (kit) {
           console.log(`[Groq] Study-kit generation attempt ${attempt}/3 passed validation.`);
           break;
         }
-        lastError = new Error("Groq returned no usable study content: chapters, flashcards, questions, and reviewPlan contained no usable entries.");
+        lastError = new Error("Groq returned no usable study content or did not meet the requested interactive material format.");
         console.error(`[Groq] Quality check failed on attempt ${attempt}/3:`, lastError.message);
       } catch (error) {
         lastError = error;
