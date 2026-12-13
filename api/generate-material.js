@@ -3,6 +3,8 @@ export default async function handler(req, res) {
   const instruction = typeof req.body?.instruction === "string" ? req.body.instruction.trim() : "";
   const source = typeof req.body?.source === "string" ? req.body.source.trim().slice(0, 48000) : "";
   const sourceName = typeof req.body?.sourceName === "string" ? req.body.sourceName.trim().slice(0, 180) : "";
+  const sourceFileId = typeof req.body?.sourceFileId === "string" ? req.body.sourceFileId.trim().slice(0, 80) : "";
+  const sourceUrl = sourceFileId ? "/files?fileId=" + encodeURIComponent(sourceFileId) : "/files";
   const imageDataUrl = typeof req.body?.imageDataUrl === "string" && /^data:image\/(png|jpeg);base64,/.test(req.body.imageDataUrl) ? req.body.imageDataUrl : "";
   const profile = req.body?.profile && typeof req.body.profile === "object" ? req.body.profile : {};
   if (!instruction && !source && !imageDataUrl) return res.status(400).json({ error: "Generation failed. Please try again." });
@@ -13,7 +15,7 @@ export default async function handler(req, res) {
     "Allowed nodes: doc, heading, paragraph, text, bulletList, orderedList, listItem, blockquote, hardBreak, table, tableRow, tableHeader, tableCell, taskList, taskItem.",
     "Allowed marks: bold, italic, underline, link. Never return HTML, scripts, style attributes, or raw markup.",
     "Use taskList and taskItem with attrs.checked=false for checklists.",
-    "For notebooks, organize notes into sections and include a source reference in every section, naming the source file and page or section where available. Include a link mark to /files for the source when no direct source URL is available.",
+    "For notebooks, organize notes into sections and include a source reference in every section, naming the source file and page or section where available. Use a link mark with the exact source URL supplied in the user message for each source reference.",
     "Use only supported TipTap nodes. Avoid empty nodes. Match language, vocabulary, and difficulty to the supplied age and grade.",
     "Ground claims in source material. For custom requests, create a useful structured study document."
   ].join("\n");
