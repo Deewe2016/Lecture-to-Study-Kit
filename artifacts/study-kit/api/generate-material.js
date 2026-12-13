@@ -1,13 +1,14 @@
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed." });
-  const instruction = typeof req.body?.instruction === "string" ? req.body.instruction.trim() : "";
-  const source = typeof req.body?.source === "string" ? req.body.source.trim().slice(0, 48000) : "";
-  const sourceName = typeof req.body?.sourceName === "string" ? req.body.sourceName.trim().slice(0, 180) : "";
-  const sourceFileId = typeof req.body?.sourceFileId === "string" ? req.body.sourceFileId.trim().slice(0, 80) : "";
-  const requestedSourceUrl = typeof req.body?.sourceUrl === "string" ? req.body.sourceUrl.trim().slice(0, 500) : "";
+  const body = req.body || {};
+  const instruction = typeof body.instruction === "string" ? body.instruction.trim() : "";
+  const source = typeof body.source === "string" ? body.source.trim().slice(0, 48000) : "";
+  const sourceName = typeof body.sourceName === "string" ? body.sourceName.trim().slice(0, 180) : "";
+  const sourceFileId = typeof body.sourceFileId === "string" ? body.sourceFileId.trim().slice(0, 80) : "";
+  const requestedSourceUrl = typeof body.sourceUrl === "string" ? body.sourceUrl.trim().slice(0, 500) : "";
   const sourceUrl = requestedSourceUrl.startsWith("/document/") || requestedSourceUrl.startsWith("/files?fileId=") ? requestedSourceUrl : sourceFileId ? "/files?fileId=" + encodeURIComponent(sourceFileId) : "/files";
-  const imageDataUrl = typeof req.body?.imageDataUrl === "string" && /^data:image\/(png|jpeg);base64,/.test(req.body.imageDataUrl) ? req.body.imageDataUrl : "";
-  const profile = req.body?.profile && typeof req.body.profile === "object" ? req.body.profile : {};
+  const imageDataUrl = typeof body.imageDataUrl === "string" && /^data:image\/(png|jpeg);base64,/.test(body.imageDataUrl) ? body.imageDataUrl : "";
+  const profile = body.profile && typeof body.profile === "object" ? body.profile : {};
   if (!instruction && !source && !imageDataUrl) return res.status(400).json({ error: "Generation failed. Please try again." });
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) return res.status(500).json({ error: "Generation failed. Please try again." });
