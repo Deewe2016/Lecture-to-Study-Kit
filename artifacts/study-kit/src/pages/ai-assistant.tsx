@@ -656,10 +656,10 @@ export default function AiAssistantPage() {
         let sourceForKit = hasFileText || hasPastedSource ? combined : '';
         if (sourceImageDataUrl || !sourceForKit || sourceForKit.length < 200) {
           const noteInstruction = sourceImageDataUrl
-            ? 'Transcribe and organize the readable educational content in this image into accurate source notes.'
+            ? 'Transcribe and organize the readable educational content in this image into accurate source notes, adding clearly supported context so the notes contain at least 500 words.'
             : sourceForKit
-              ? 'Expand these short source notes into detailed, accurate study notes. Preserve the supplied facts and add only clearly supported explanations.'
-              : 'Create detailed, accurate study notes about this topic: ' + instruction + '. Include key concepts, definitions, important facts, and examples suitable for the student's grade.';
+              ? 'Expand these short source notes into detailed, accurate study notes of at least 500 words. Preserve the supplied facts and add only clearly supported explanations.'
+              : 'Create detailed, accurate study notes about this topic: ' + instruction + '. Include key concepts, definitions, important facts, and examples suitable for the student's grade. Create at least 500 words of study notes.';
           const noteResponse = await fetch('/api/generate-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction: noteInstruction, source: sourceForKit || annotationContext, sourceName, sourceFileId, sourceUrl, imageDataUrl: sourceImageDataUrl || undefined, profile: { age: user.age ?? null, grade: user.grade || 'Not provided' } }) });
           const notePayload = await noteResponse.json().catch(() => null);
           if (!noteResponse.ok || !notePayload?.document) throw new Error('Generation failed. Please try again.');
