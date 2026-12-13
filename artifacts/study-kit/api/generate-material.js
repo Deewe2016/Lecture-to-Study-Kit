@@ -204,7 +204,6 @@ function markdownToTipTap(markdown, sourceFileName) {
 
 function normalizeDocumentBlocks(nodes) {
   const normalized = [];
-  let previousWasEmptyParagraph = false;
 
   for (const node of nodes) {
     if (!node || typeof node !== "object") continue;
@@ -221,13 +220,8 @@ function normalizeDocumentBlocks(nodes) {
     }
 
     const isEmptyParagraph = next.type === "paragraph" && !extractText(next).trim();
-    if (isEmptyParagraph) {
-      if (!previousWasEmptyParagraph) normalized.push(next);
-      previousWasEmptyParagraph = true;
-      continue;
-    }
+    if (isEmptyParagraph) continue;
 
-    previousWasEmptyParagraph = false;
     normalized.push(next);
   }
 
