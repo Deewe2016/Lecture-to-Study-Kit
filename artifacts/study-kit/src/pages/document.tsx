@@ -77,7 +77,7 @@ const TaskItem = TiptapNode.create({
       const dom = document.createElement('li'); dom.className = 'document-task-item'; dom.dataset.type = 'taskItem';
       const checkbox = document.createElement('input'); checkbox.type = 'checkbox'; checkbox.checked = node.attrs.checked === true; checkbox.setAttribute('aria-label', 'Mark task complete');
       const content = document.createElement('div'); content.className = 'document-task-content';
-      const onChange = () => { const position = getPos(); if (typeof position === 'number') editor.commands.command(({ tr }) => { tr.setNodeMarkup(position, undefined, { ...node.attrs, checked: checkbox.checked }); return true; }); };
+      const onChange = () => { const position = getPos(); if (typeof position === 'number') editor.view.dispatch(editor.state.tr.setNodeMarkup(position, undefined, { ...node.attrs, checked: checkbox.checked })); };
       checkbox.addEventListener('change', onChange); dom.append(checkbox, content);
       return { dom, contentDOM: content, update(updated) { if (updated.type !== node.type) return false; checkbox.checked = updated.attrs.checked === true; node = updated; return true; }, destroy() { checkbox.removeEventListener('change', onChange); } };
     };
