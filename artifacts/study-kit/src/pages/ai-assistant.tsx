@@ -348,6 +348,10 @@ export default function AiAssistantPage() {
   const [createBusy, setCreateBusy] = useState(false);
   const [createProgress, setCreateProgress] = useState('');
   const [createError, setCreateError] = useState('');
+  const [generatedInteractiveHtml, setGeneratedInteractiveHtml] = useState('');
+  const [generatedInteractiveTitle, setGeneratedInteractiveTitle] = useState('');
+  const [showInteractiveCode, setShowInteractiveCode] = useState(false);
+  const [interactiveSaving, setInteractiveSaving] = useState(false);
 
   const apiRequest = async (action: string, payload: Record<string, unknown>) => {
     const requestBody = { action, ...payload };
@@ -646,9 +650,22 @@ export default function AiAssistantPage() {
     const requestText = [instruction, material ? '\n\nSOURCE MATERIAL:\n' + contentWithAnnotations() : ''].filter(Boolean).join('');
     const combined = requestText.slice(0, 48000);
     const lower = instruction.toLowerCase();
-    const kind = /\b(flash ?cards?|study cards?)\b/.test(lower) ? 'flashcards' : /\b(quiz(?:zes)?|practice tests?|multiple[- ]choice)\b/.test(lower) ? 'quiz' : 'document';
+    const interactiveRequest = /\b(interactive|game|matching|match-up|simulator|simulation|calculator|practice tool|web app|drag[- ]and[- ]drop|clickable|builder|generator|timer|tracker)\b/.test(lower);
+    const kind = interactiveRequest ? 'interactive' : /\b(flash ?cards?|study cards?)\b/.test(lower) ? 'flashcards' : /\b(quiz(?:zes)?|practice tests?|multiple[- ]choice)\b/.test(lower) ? 'quiz' : 'document';
     setCreateBusy(true); setCreateProgress('Preparing your study material…'); setCreateError(''); setNotice('');
     try {
+      if (kind === 'interactive') {
+        setCreateProgress('Building your interactive activity…');
+        const response = await fetch('/api/generate-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction, source: combined, sourceName, sourceFileId, sourceUrl, imageDataUrl: sourceImageDataUrl || undefined, profile: { age: user.age ?? null, grade: user.grade || 'Not provided' } }) });
+        const payload = await response.json().catch(() => null);
+        const html = typeof payload?.html === 'string' ? payload.html : '';
+        if (!response.ok || !/<body\\b[^>]*>[\\s\\S]*?<\\/body>/i.test(html)) throw new Error('Generation failed. Please try again.');
+        setGeneratedInteractiveHtml(html);
+        setGeneratedInteractiveTitle(String(payload.title || instruction || 'Interactive Study Material').slice(0, 120));
+        setShowInteractiveCode(false);
+        setCreateProgress('');
+        return;
+      }
       if (kind !== 'document') {
         setCreateProgress(kind === 'flashcards' ? 'Creating interactive flashcards…' : 'Creating an interactive quiz…');
         const title = instruction.replace(/^(make|create|generate|build)\s+/i, '').slice(0, 90) || sourceName || 'Study material';
@@ -699,6 +716,50 @@ export default function AiAssistantPage() {
     } catch { setCreateError('Generation failed. Please try again.'); setCreateProgress(''); }
     finally { setCreateBusy(false); }
   };
+  const saveInteractiveMaterial = async () => {
+    if (!user?.id || !generatedInteractiveHtml) return;
+    setInteractiveSaving(true);
+    setCreateError('');
+    try {
+      const rootResponse = await authenticatedFetch(SUPABASE_URL + '/rest/v1/folders?select=id&owner_id=eq.' + encodeURIComponent(user.id) + '&parent_folder_id=is.null&name=eq.My%20Files&limit=1', { headers: { apikey: SUPABASE_ANON_KEY } });
+      let roots = await rootResponse.json().catch(() => []);
+      if (!rootResponse.ok) throw new Error('Generation failed. Please try again.');
+      let folderId = roots?.[0]?.id;
+      if (!folderId) {
+        const createRoot = await authenticatedFetch(SUPABASE_URL + '/rest/v1/folders?select=id', { method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation' }, body: JSON.stringify({ name: 'My Files', owner_id: user.id, parent_folder_id: null }) });
+        roots = await createRoot.json().catch(() => []);
+        if (!createRoot.ok || !roots?.[0]?.id) throw new Error('Generation failed. Please try again.');
+        folderId = roots[0].id;
+      }
+
+      const safeTitle = generatedInteractiveTitle.replace(/[^a-z0-9._-]+/gi, '-').replace(/^-+|-+$/g, '').slice(0, 72) || 'interactive-study-material';
+      const fileName = safeTitle.toLowerCase().endsWith('.html') ? safeTitle : safeTitle + '.html';
+      const storagePath = user.id + '/' + folderId + '/' + Date.now() + '-' + fileName;
+      const fileType = 'application/vnd.flexus.interactive-html';
+      const storageResponse = await authenticatedFetch(SUPABASE_URL + '/storage/v1/object/user-files/' + storagePath.split('/').map(encodeURIComponent).join('/'), {
+        method: 'POST',
+        headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + getAccessToken(), 'Content-Type': fileType, 'x-upsert': 'false' },
+        body: new Blob([generatedInteractiveHtml], { type: fileType }),
+      });
+      if (!storageResponse.ok) throw new Error('Generation failed. Please try again.');
+      const created = await authenticatedFetch(SUPABASE_URL + '/rest/v1/files?select=id', {
+        method: 'POST',
+        headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation' },
+        body: JSON.stringify({ name: fileName, folder_id: folderId, owner_id: user.id, storage_path: storagePath, size: new Blob([generatedInteractiveHtml]).size, type: fileType }),
+      });
+      const rows = await created.json().catch(() => []);
+      if (!created.ok || !rows?.[0]?.id) {
+        await authenticatedFetch(SUPABASE_URL + '/storage/v1/object/user-files/' + storagePath.split('/').map(encodeURIComponent).join('/'), { method: 'DELETE', headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + getAccessToken() } }).catch(() => null);
+        throw new Error('Generation failed. Please try again.');
+      }
+      setNotice('Interactive material saved to Files.');
+    } catch {
+      setCreateError('Generation failed. Please try again.');
+    } finally {
+      setInteractiveSaving(false);
+    }
+  };
+
   const sendMessage = async (event: FormEvent) => {
     event.preventDefault();
     const question = chatInput.trim();
@@ -832,6 +893,23 @@ export default function AiAssistantPage() {
               </div>
               {createBusy && <div className="mt-4 space-y-2" role="status"><p className="text-sm text-muted-foreground">{createProgress}</p><div className="h-1.5 overflow-hidden rounded-full bg-secondary"><div className="h-full w-2/3 animate-pulse rounded-full bg-primary"/></div></div>}
               {createError && <p role="alert" className="mt-3 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{createError}</p>}
+              {generatedInteractiveHtml && (
+                <div className="mt-5 overflow-hidden rounded-xl border border-border bg-background">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-3 py-2.5">
+                    <h3 className="min-w-0 truncate text-sm font-semibold">{generatedInteractiveTitle}</h3>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button type="button" onClick={() => setShowInteractiveCode(value => !value)} className="rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-secondary">{showInteractiveCode ? 'Hide code' : 'View code'}</button>
+                      <button type="button" onClick={() => void createStudyMaterial()} disabled={createBusy} className="rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-secondary disabled:opacity-50">Regenerate</button>
+                      <button type="button" onClick={() => void saveInteractiveMaterial()} disabled={interactiveSaving} className="rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-50">{interactiveSaving ? 'Saving…' : 'Save to Files'}</button>
+                    </div>
+                  </div>
+                  {showInteractiveCode ? (
+                    <pre className="max-h-[520px] overflow-auto p-4 text-xs leading-5"><code>{generatedInteractiveHtml}</code></pre>
+                  ) : (
+                    <iframe title={generatedInteractiveTitle} srcDoc={generatedInteractiveHtml} sandbox="allow-scripts" className="h-[560px] w-full bg-white" />
+                  )}
+                </div>
+              )}
               <p className="mt-4 text-xs text-muted-foreground">Difficulty and wording are calibrated to your profile: age {user?.age ?? 'not set'}, grade {user?.grade || 'not set'}.</p>
             </section>
           ) : (
