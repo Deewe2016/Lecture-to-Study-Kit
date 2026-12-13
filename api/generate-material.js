@@ -17,7 +17,7 @@ export default async function handler(req, res) {
     "Allowed marks: bold, italic, underline, link. Never return HTML, scripts, style attributes, or raw markup.",
     "Use taskList and taskItem with attrs.checked=false for checklists.",
     "For notebooks, organize notes into sections and include a source reference in every section, naming the source file and page or section where available. Use a link mark with the exact source URL supplied in the user message for each source reference.",
-    "Use only supported TipTap nodes. Avoid empty nodes. Match language, vocabulary, and difficulty to the supplied age and grade.",
+    "Use only supported TipTap nodes. Avoid empty nodes. Match vocabulary and difficulty to the supplied age and grade, and use the language of the user request unless another language is requested.",
     "Ground claims in source material. For custom requests, create a useful structured study document."
   ].join("\n");
   const user = "Student age: " + String(profile.age ?? "not provided") + "\nGrade: " + String(profile.grade || "not provided") + "\nSource: " + (sourceName || "not supplied") + "\nSource URL for notebook references: " + sourceUrl + "\nRequest: " + (instruction || "Create a study document from the source.") + "\n\nSOURCE MATERIAL:\n" + source;
