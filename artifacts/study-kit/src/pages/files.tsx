@@ -872,6 +872,38 @@ function PdfPreview({ src, name, onRefreshSignedUrl }: { src: string; name: stri
   );
 }
 
+function InteractiveHtmlFileViewer({ src, title }: { src: string; title: string }) {
+  const [html, setHtml] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setFailed(false);
+    fetch(src, { signal: controller.signal })
+      .then(response => {
+        if (!response.ok) throw new Error('Could not load this interactive material.');
+        return response.text();
+      })
+      .then(content => {
+        if (!/<body\\b[^>]*>[\\s\\S]*?<\\/body>/i.test(content)) throw new Error('Invalid interactive material.');
+        setHtml(content);
+      })
+      .catch(error => {
+        if (error?.name !== 'AbortError') setFailed(true);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [src]);
+
+  if (loading) return <div className="flex h-full items-center justify-center text-sm text-muted-foreground">Loading interactive material…</div>;
+  if (failed) return <div className="flex h-full items-center justify-center text-sm text-muted-foreground">This interactive material could not be opened.</div>;
+  return <iframe title={title} srcDoc={html} sandbox="allow-scripts" className="h-full w-full border-0 bg-white" />;
+}
+
 function FileViewer({ file, src, onClose, onAnnotationSaved }: { file: FileRow; src: string; onClose: () => void; onAnnotationSaved: (fileId: string) => void }) {
   const extension = file.name.split('.').pop()?.toLowerCase() || '';
   const isPdf = file.type.includes('pdf') || extension === 'pdf';
@@ -879,6 +911,19 @@ function FileViewer({ file, src, onClose, onAnnotationSaved }: { file: FileRow; 
   const isText = file.type.startsWith('text/') || ['txt', 'md', 'csv', 'json'].includes(extension);
   const isOfficeDocument = ['docx', 'pptx', 'xlsx'].includes(extension);
   const isVideo = file.type.startsWith('video/') || extension === 'mp4';
+  const isInteractiveHtml = file.type === 'application/vnd.flexus.interactive-html';
+
+  if (isInteractiveHtml) {
+    return (
+      <div className="fixed inset-0 z-[9999] flex h-[100dvh] w-[100vw] flex-col bg-background text-foreground">
+        <div className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-card px-4">
+          <div className="min-w-0"><p className="truncate text-sm font-medium">{file.name}</p><p className="text-[10px] text-muted-foreground">Interactive material</p></div>
+          <button onClick={onClose} className="rounded-lg p-2.5 hover:bg-secondary" aria-label="Close full screen viewer"><X size={20}/></button>
+        </div>
+        <div className="min-h-0 flex-1 bg-white"><InteractiveHtmlFileViewer src={src} title={file.name} /></div>
+      </div>
+    );
+  }
 
   if (isPdf || isImage || isText || isOfficeDocument) {
     return <FileAnnotationViewer file={file} src={src} onBack={onClose} onSaved={onAnnotationSaved} />;
@@ -1993,7 +2038,7 @@ export default function FilesPage() {
               {isReport ? file.name.replace(/ - Grade Report\.json$/i, '') : file.name}
             </p>
           )}
-          {isReport ? <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
+          {file.type === 'application/vnd.flexus.interactive-html' ? <p className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground"><span className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 font-medium text-primary">Interactive material</span><span>{formatDate(file.created_at)}</span></p> : isReport ? <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
             <span className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 font-medium text-primary">Grade Report</span>
             <span className="font-semibold text-foreground">{reportMeta.score ? reportMeta.score + '%' : 'Graded'}{reportMeta.grade ? ' · ' + reportMeta.grade : ''}</span>
             <span>{formatDate(reportDate)}</span>
