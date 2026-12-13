@@ -662,7 +662,7 @@ export default function AiAssistantPage() {
         }
         let payload: any = null;
         for (let attempt = 0; attempt < 3; attempt += 1) {
-          const response = await fetch('/api/generate-kit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, prompt: sourceForKit ? '' : instruction, planDays: 7, syllabus: 'Student age: ' + (user.age ?? 'not provided') + '; school grade: ' + (user.grade || 'not provided') + '. Calibrate language and difficulty to this level.', materials: sourceForKit ? [{ name: sourceName || 'Pasted study material', kind: 'notes', text: sourceForKit }] : [] }) });
+          const response = await fetch('/api/generate-kit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, prompt: sourceForKit ? '' : instruction, planDays: 7, syllabus: 'Student age: ' + (user.age ?? 'not provided') + '; school grade: ' + (user.grade || 'not provided') + '. Calibrate vocabulary and difficulty to this level, and use the language of the student's request unless they ask for another language.', materials: sourceForKit ? [{ name: sourceName || 'Pasted study material', kind: 'notes', text: sourceForKit }] : [] }) });
           const candidate = await response.json().catch(() => null);
           const cards = Array.isArray(candidate?.flashcards) ? candidate.flashcards : [];
           const questions = Array.isArray(candidate?.questions) ? candidate.questions : [];
