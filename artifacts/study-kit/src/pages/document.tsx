@@ -94,10 +94,10 @@ const TaskItem = TiptapNode.create({
   },
 });
 
-const TableNode = TiptapNode.create({ name: 'table', group: 'block', content: 'tableRow+', tableRole: 'table', parseHTML() { return [{ tag: 'table' }]; }, renderHTML({ HTMLAttributes }) { return ['table', mergeAttributes(HTMLAttributes, { class: 'document-table' }), ['tbody', 0]]; } });
-const TableRowNode = TiptapNode.create({ name: 'tableRow', content: '(tableHeader|tableCell)+', tableRole: 'row', parseHTML() { return [{ tag: 'tr' }]; }, renderHTML({ HTMLAttributes }) { return ['tr', HTMLAttributes, 0]; } });
-const TableCellNode = TiptapNode.create({ name: 'tableCell', content: 'block+', isolating: true, tableRole: 'cell', parseHTML() { return [{ tag: 'td' }]; }, renderHTML({ HTMLAttributes }) { return ['td', mergeAttributes(HTMLAttributes, { class: 'document-table-cell' }), 0]; } });
-const TableHeaderNode = TiptapNode.create({ name: 'tableHeader', content: 'block+', isolating: true, tableRole: 'header_cell', parseHTML() { return [{ tag: 'th' }]; }, renderHTML({ HTMLAttributes }) { return ['th', mergeAttributes(HTMLAttributes, { class: 'document-table-header' }), 0]; } });
+const TableNode = TiptapNode.create({ name: 'table', group: 'block', content: 'tableRow+', parseHTML() { return [{ tag: 'table' }]; }, renderHTML({ HTMLAttributes }) { return ['table', mergeAttributes(HTMLAttributes, { class: 'document-table' }), ['tbody', 0]]; } });
+const TableRowNode = TiptapNode.create({ name: 'tableRow', content: '(tableHeader|tableCell)+', parseHTML() { return [{ tag: 'tr' }]; }, renderHTML({ HTMLAttributes }) { return ['tr', HTMLAttributes, 0]; } });
+const TableCellNode = TiptapNode.create({ name: 'tableCell', content: 'block+', isolating: true, parseHTML() { return [{ tag: 'td' }]; }, renderHTML({ HTMLAttributes }) { return ['td', mergeAttributes(HTMLAttributes, { class: 'document-table-cell' }), 0]; } });
+const TableHeaderNode = TiptapNode.create({ name: 'tableHeader', content: 'block+', isolating: true, parseHTML() { return [{ tag: 'th' }]; }, renderHTML({ HTMLAttributes }) { return ['th', mergeAttributes(HTMLAttributes, { class: 'document-table-header' }), 0]; } });
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
     fontSize: {
