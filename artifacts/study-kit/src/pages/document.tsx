@@ -268,26 +268,37 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         const root = editor.view.dom;
+        const rootRect = root.getBoundingClientRect();
         const blocks = Array.from(root.children).filter((node): node is HTMLElement => node instanceof HTMLElement);
         blocks.forEach((node) => { node.style.marginTop = ''; });
 
         let pageEnd = PAGE_CONTENT_HEIGHT;
-        let maxBottom = PAGE_CONTENT_HEIGHT;
-        for (const node of blocks) {
+        let maxBottom = 0;
+        const hasVisibleContent = (node: HTMLElement) =>
+          Boolean(node.textContent?.trim()) || Boolean(node.querySelector('img, table, iframe, video, canvas'));
+        const contentBlocks = blocks.filter(hasVisibleContent);
+
+        for (const node of contentBlocks) {
           const rect = node.getBoundingClientRect();
-          const rootRect = root.getBoundingClientRect();
           const top = rect.top - rootRect.top;
           let bottom = rect.bottom - rootRect.top;
-          if (bottom > pageEnd + 0.5) {
+
+          if (bottom > pageEnd + 0.5 && top < pageEnd) {
             const gap = pageEnd + PAGE_STEP - top;
             if (gap > 0) node.style.marginTop = gap + 'px';
-            const moved = node.getBoundingClientRect();
-            bottom = moved.bottom - rootRect.top;
+            bottom = node.getBoundingClientRect().bottom - rootRect.top;
             pageEnd += PAGE_STEP;
+          } else if (top >= pageEnd) {
+            pageEnd = Math.floor(top / PAGE_STEP) * PAGE_STEP + PAGE_CONTENT_HEIGHT;
           }
+
           maxBottom = Math.max(maxBottom, bottom);
         }
-        setPageCount(Math.max(1, Math.ceil(maxBottom / PAGE_STEP)));
+
+        const measuredPages = maxBottom <= PAGE_CONTENT_HEIGHT
+          ? 1
+          : Math.ceil((maxBottom - PAGE_CONTENT_HEIGHT) / PAGE_STEP) + 1;
+        setPageCount(Math.max(1, measuredPages));
       });
     };
 
@@ -508,10 +519,7 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
       </div>
 
       <section className="document-editor-workspace">
-        <div
-          className="document-editor-pages"
-          style={{ minHeight: Math.max(PAGE_HEIGHT, pageCount * PAGE_STEP - PAGE_GAP) }}
-        >
+        <div className="document-editor-pages">
           {Array.from({ length: pageCount }, (_, index) => (
             <div key={index} className="document-editor-page-background">
               <span className="document-editor-page-number">{index + 1}</span>
