@@ -423,7 +423,6 @@
 
 .document-editor-layer .ProseMirror {
   width: 624px;
-  min-height: 864px;
   box-sizing: border-box;
   padding: 0;
   outline: none;
