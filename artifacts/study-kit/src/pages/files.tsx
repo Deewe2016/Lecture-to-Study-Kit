@@ -1531,6 +1531,15 @@ export default function FilesPage() {
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not open file.'); }
   };
 
+  useEffect(() => {
+    const fileId = new URLSearchParams(window.location.search).get('fileId');
+    if (!fileId || !files.length) return;
+    const target = files.find(file => file.id === fileId);
+    if (!target) return;
+    window.history.replaceState(null, '', '/files');
+    void openFile(target);
+  }, [files]);
+
   const download = async (file: FileRow) => {
     try {
       const response = await api<{ signedURL: string }>('/storage/v1/object/sign/user-files/' + file.storage_path.split('/').map(encodeURIComponent).join('/'), {
