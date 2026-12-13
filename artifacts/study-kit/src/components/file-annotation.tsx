@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, ChevronLeft, Circle, Eraser, LoaderCircle, MousePointer2, Pencil, Redo2, Save, Square, Type, Undo2 } from 'lucide-react';
+import { ArrowUpRight, BookOpen, ChevronLeft, Circle, Eraser, LoaderCircle, MousePointer2, Pencil, Redo2, Save, Square, Type, Undo2 } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { getAccessToken, getStoredUser } from '@/lib/auth';
@@ -181,6 +181,7 @@ export default function FileAnnotationViewer({
   const [pdfCanvases, setPdfCanvases] = useState<HTMLCanvasElement[]>([]);
   const [textContent, setTextContent] = useState('');
   const [rubricData, setRubricData] = useState<RubricData | null>(null);
+  const [relatedNotebooks, setRelatedNotebooks] = useState<Array<{ id: string; title: string }>>([]);
   const [documentPages, setDocumentPages] = useState<string[]>([]);
   const [tableRows, setTableRows] = useState<string[][]>([]);
   const [loading, setLoading] = useState(true);
@@ -194,6 +195,16 @@ export default function FileAnnotationViewer({
   const [activePageKey, setActivePageKey] = useState('1');
   const [strokeColor, setStrokeColor] = useState('#1e1e1e');
   const [strokeWidth, setStrokeWidth] = useState(2);
+
+  useEffect(() => {
+    let active = true;
+    setRelatedNotebooks([]);
+    void api<Array<{ id: string; title: string }>>(
+      '/rest/v1/documents?select=id,title&content->attrs->>sourceFileId=eq.' + encodeURIComponent(file.id) + '&limit=10',
+    ).then(rows => { if (active && Array.isArray(rows)) setRelatedNotebooks(rows); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [file.id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -513,6 +524,9 @@ export default function FileAnnotationViewer({
           <p className="truncate text-sm font-semibold">{file.name}</p>
           <p className="text-[10px] text-white/55">{pdf ? `${pageCount} pages · scroll to navigate` : 'Annotation layer'}</p>
         </div>
+        {relatedNotebooks.length > 0 && <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+          {relatedNotebooks.map(notebook => <button key={notebook.id} type="button" onClick={() => window.location.assign('/document/' + notebook.id)} className="inline-flex items-center gap-1.5 rounded-lg border border-white/20 px-2.5 py-2 text-[11px] font-semibold text-white hover:bg-white/10"><BookOpen size={13}/> Open Notebook</button>)}
+        </div>}
         <button type="button" onClick={() => setEditing(value => !value)} disabled={!loaded || loading} className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-white/20 px-3 py-2 text-xs font-semibold text-white hover:bg-white/10 disabled:opacity-50">{editing ? "Done editing" : "Edit annotations"}</button>
         <button type="button" onClick={() => void save()} disabled={!loaded || saving || loading || (pdf && pdfCanvases.length === 0)} className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-cyan-400 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-300 disabled:cursor-not-allowed disabled:opacity-50 sm:px-4">
           {saving ? <LoaderCircle size={15} className="animate-spin"/> : <Save size={15}/>} {saving ? 'Saving…' : 'Save Annotation'}
