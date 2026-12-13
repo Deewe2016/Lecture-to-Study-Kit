@@ -21,7 +21,7 @@ export default async function handler(req, res) {
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) return res.status(500).json({ error: "Generation failed. Please try again." });
 
-  const isInteractiveRequest = /\b(interactive|game|matching|match-up|simulator|simulation|calculator|practice tool|web app|drag[- ]and[- ]drop|clickable|builder|generator|timer|tracker)\b/i.test(instruction);
+  const isInteractiveRequest = /\b(interactive|game|matching|match-up|simulator|simulation|calculator|practice (?:tool|app)|web app|app|tool|activity|drag[- ]and[- ]drop|clickable|builder|generator|timer|tracker)\b/i.test(instruction);
   const isProgrammingRequest = /\b(code|program|script|function|algorithm|python|javascript|typescript|html|css|java|c\+\+|c#|ruby|swift|kotlin|sql|bash|shell|react)\b/i.test(instruction);
   const isVocabularyRequest = /\b(vocab(?:ulary)?|word\s*list|verbal reasoning|definitions|words)\b/i.test(instruction);
   const system = isInteractiveRequest
@@ -91,8 +91,10 @@ export default async function handler(req, res) {
       const markdown = messageContent.trim();
       if (isInteractiveRequest) {
         const html = prepareInteractiveHtml(markdown);
-        if (!html || !/<body\b[^>]*>[\s\S]*?<\/body>/i.test(html)) {
+        const bodyMatch = html.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i);
+        if (!html || !bodyMatch || !bodyMatch[1].trim()) {
           throw new Error("Groq returned empty or incomplete interactive HTML.");
+        }
         }
         const title = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.replace(/<[^>]+>/g, "").trim()
           || instruction.slice(0, 120) || "Interactive Study Material";
