@@ -34,6 +34,7 @@ type LocalKit = {
   flashcards?: unknown[];
   createdAt?: string;
   folder_id?: string | null;
+  questions?: unknown[];
 };
 
 type Progress = {
@@ -1870,10 +1871,11 @@ export default function FilesPage() {
   const kitCard = (kit: LocalKit) => (
     <div key={kit.id} draggable onDragStart={event => event.dataTransfer.setData('application/x-flexus-study-kit', kit.id)} className="group rounded-xl border border-border bg-card p-4 hover:border-primary/40">
       <button type="button" onClick={() => window.location.assign('/kit/' + kit.id)} className="w-full text-left">
-        <StudyKitCardPreview flashcards={kit.flashcards || []} />
+        <StudyKitCardPreview flashcards={kit.flashcards?.length ? kit.flashcards : (kit.questions || []).map((question: any) => ({ front: question.prompt || 'Practice question', back: question.explanation || '' }))} />
         <h3 className="mt-3 whitespace-normal break-words text-sm font-medium leading-snug">{kit.title}</h3>
         <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
           <span>{kit.flashcards?.length || 0} flashcards</span>
+          <span>{kit.questions?.length || 0} quiz questions</span>
           <span>{kit.chapters?.length || 0} chapters</span>
         </p>
       </button>
