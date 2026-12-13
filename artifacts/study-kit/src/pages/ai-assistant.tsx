@@ -850,7 +850,7 @@ export default function AiAssistantPage() {
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
-                  <button type="button" onClick={() => { setSourceText(''); setSourceImageDataUrl(''); setSourceName(''); setSourceFileId(''); setAnnotationContext(''); setRubric(null); setGradeResult(null); setGradeCompletedAt(''); setReportAssignmentName(''); setChatMessages([]); setNotice(''); setError(''); }} className="focus-ring inline-flex h-9 items-center gap-1.5 rounded-lg border border-border px-3 text-sm font-medium hover:bg-secondary">
+                  <button type="button" onClick={() => { setSourceText(''); setSourceImageDataUrl(''); setSourceName(''); setSourceFileId(''); setSourceUrl(''); setAnnotationContext(''); setRubric(null); setGradeResult(null); setGradeCompletedAt(''); setReportAssignmentName(''); setChatMessages([]); setNotice(''); setError(''); }} className="focus-ring inline-flex h-9 items-center gap-1.5 rounded-lg border border-border px-3 text-sm font-medium hover:bg-secondary">
                     <X size={14} /> Remove
                   </button>
                   <button type="button" onClick={() => { setLibraryOpen(true); void loadLibrary(); }} disabled={busy || loadingLibrary} className="focus-ring inline-flex h-9 items-center gap-1.5 rounded-lg border border-border px-3 text-sm font-medium hover:bg-secondary disabled:opacity-50">
