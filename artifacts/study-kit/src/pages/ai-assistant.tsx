@@ -645,7 +645,7 @@ export default function AiAssistantPage() {
     const requestText = [instruction, material ? '\n\nSOURCE MATERIAL:\n' + contentWithAnnotations() : ''].filter(Boolean).join('');
     const combined = requestText.slice(0, 48000);
     const lower = instruction.toLowerCase();
-    const kind = /\b(flash ?cards?|study cards?)\b/.test(lower) ? 'flashcards' : /\b(quizzes?|practice tests?|multiple[- ]choice)\b/.test(lower) ? 'quiz' : 'document';
+    const kind = /\b(flash ?cards?|study cards?)\b/.test(lower) ? 'flashcards' : /\b(quiz(?:zes)?|practice tests?|multiple[- ]choice)\b/.test(lower) ? 'quiz' : 'document';
     setCreateBusy(true); setCreateProgress('Preparing your study material…'); setCreateError(''); setNotice('');
     try {
       if (kind !== 'document') {
