@@ -4,7 +4,8 @@ export default async function handler(req, res) {
   const source = typeof req.body?.source === "string" ? req.body.source.trim().slice(0, 48000) : "";
   const sourceName = typeof req.body?.sourceName === "string" ? req.body.sourceName.trim().slice(0, 180) : "";
   const sourceFileId = typeof req.body?.sourceFileId === "string" ? req.body.sourceFileId.trim().slice(0, 80) : "";
-  const sourceUrl = sourceFileId ? "/files?fileId=" + encodeURIComponent(sourceFileId) : "/files";
+  const requestedSourceUrl = typeof req.body?.sourceUrl === "string" ? req.body.sourceUrl.trim().slice(0, 500) : "";
+  const sourceUrl = requestedSourceUrl.startsWith("/document/") || requestedSourceUrl.startsWith("/files?fileId=") ? requestedSourceUrl : sourceFileId ? "/files?fileId=" + encodeURIComponent(sourceFileId) : "/files";
   const imageDataUrl = typeof req.body?.imageDataUrl === "string" && /^data:image\/(png|jpeg);base64,/.test(req.body.imageDataUrl) ? req.body.imageDataUrl : "";
   const profile = req.body?.profile && typeof req.body.profile === "object" ? req.body.profile : {};
   if (!instruction && !source && !imageDataUrl) return res.status(400).json({ error: "Generation failed. Please try again." });
