@@ -199,7 +199,51 @@ function markdownToTipTap(markdown, sourceFileName) {
     content.push({ type: "paragraph", content: [{ type: "text", text: "Source: " + sourceFileName }] });
   }
 
-  return { type: "doc", content };
+  return { type: "doc", content: normalizeDocumentBlocks(content) };
+}
+
+function normalizeDocumentBlocks(nodes) {
+  const normalized = [];
+  let previousWasEmptyParagraph = false;
+
+  for (const node of nodes) {
+    if (!node || typeof node !== "object") continue;
+    const next = { ...node };
+
+    if (Array.isArray(next.content)) {
+      next.content = next.content
+        .filter((child) => child && child.type !== "hardBreak")
+        .map((child) => {
+          if (!child || typeof child !== "object") return child;
+          if (Array.isArray(child.content)) return { ...child, content: normalizeInlineNodes(child.content) };
+          return child;
+        });
+    }
+
+    const isEmptyParagraph = next.type === "paragraph" && !extractText(next).trim();
+    if (isEmptyParagraph) {
+      if (!previousWasEmptyParagraph) normalized.push(next);
+      previousWasEmptyParagraph = true;
+      continue;
+    }
+
+    previousWasEmptyParagraph = false;
+    normalized.push(next);
+  }
+
+  while (normalized.length && normalized[0].type === "paragraph" && !extractText(normalized[0]).trim()) normalized.shift();
+  while (normalized.length && normalized[normalized.length - 1].type === "paragraph" && !extractText(normalized[normalized.length - 1]).trim()) normalized.pop();
+  return normalized;
+}
+
+function normalizeInlineNodes(nodes) {
+  const result = [];
+  for (const node of nodes) {
+    if (!node || typeof node !== "object" || node.type === "hardBreak") continue;
+    if (node.type === "text" && typeof node.text === "string" && !node.text.length) continue;
+    result.push(node);
+  }
+  return result;
 }
 
 function splitTableRow(row) {
