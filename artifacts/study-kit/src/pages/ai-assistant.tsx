@@ -633,7 +633,7 @@ export default function AiAssistantPage() {
   const createStudyMaterial = async () => {
     const instruction = createPrompt.trim();
     const material = sourceText.trim();
-    if (!instruction && !material) { setCreateError('Describe what you want to create or attach a source file.'); return; }
+    if (!instruction && !material && !sourceImageDataUrl) { setCreateError('Describe what you want to create or attach a source file.'); return; }
     if (!user?.id) { setCreateError('Please sign in before creating study material.'); return; }
     const requestText = [instruction, material ? '\n\nSOURCE MATERIAL:\n' + contentWithAnnotations() : ''].filter(Boolean).join('');
     const combined = requestText.slice(0, 48000);
@@ -644,12 +644,23 @@ export default function AiAssistantPage() {
       if (kind !== 'document') {
         setCreateProgress(kind === 'flashcards' ? 'Creating interactive flashcards…' : 'Creating an interactive quiz…');
         const title = instruction.replace(/^(make|create|generate|build)\s+/i, '').slice(0, 90) || sourceName || 'Study material';
-        const response = await fetch('/api/generate-kit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, prompt: material ? '' : instruction, planDays: 7, syllabus: 'Student age: ' + (user.age ?? 'not provided') + '; school grade: ' + (user.grade || 'not provided') + '. Calibrate language and difficulty to this level.', materials: material ? [{ name: sourceName || 'Pasted study material', kind: 'notes', text: combined }] : [] }) });
-        const payload = await response.json().catch(() => null);
-        const cards = Array.isArray(payload?.flashcards) ? payload.flashcards : [];
-        const questions = Array.isArray(payload?.questions) ? payload.questions : [];
-        if (!response.ok || (kind === 'flashcards' ? cards.length === 0 : questions.length === 0)) throw new Error('Generation failed. Please try again.');
-        const kit: StoredKit = { id: crypto.randomUUID(), title, courseLabel: 'AI-generated study material', overview: String(payload.overview || ''), chapters: Array.isArray(payload.chapters) ? payload.chapters : [], reviewPlan: Array.isArray(payload.reviewPlan) ? payload.reviewPlan : [], questions, flashcards: cards, materials: material ? [{ name: sourceName || 'Pasted study material', kind: 'notes', text: combined }] : [], createdAt: new Date().toISOString() };
+        let sourceForKit = combined;
+        if (sourceImageDataUrl && !material) {
+          const extractResponse = await fetch('/api/generate-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction: 'Transcribe and organize the readable educational content in this image into accurate source notes.', source: '', sourceName, imageDataUrl: sourceImageDataUrl, profile: { age: user.age ?? null, grade: user.grade || 'Not provided' } }) });
+          const extracted = await extractResponse.json().catch(() => null);
+          if (!extractResponse.ok || !extracted?.document) throw new Error('Generation failed. Please try again.');
+          sourceForKit = flattenDocument(extracted.document).slice(0, 48000);
+        }
+        let payload: any = null;
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          const response = await fetch('/api/generate-kit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, prompt: sourceForKit ? '' : instruction, planDays: 7, syllabus: 'Student age: ' + (user.age ?? 'not provided') + '; school grade: ' + (user.grade || 'not provided') + '. Calibrate language and difficulty to this level.', materials: sourceForKit ? [{ name: sourceName || 'Pasted study material', kind: 'notes', text: sourceForKit }] : [] }) });
+          const candidate = await response.json().catch(() => null);
+          const cards = Array.isArray(candidate?.flashcards) ? candidate.flashcards : [];
+          const questions = Array.isArray(candidate?.questions) ? candidate.questions : [];
+          if (response.ok && (kind === 'flashcards' ? cards.length > 0 : questions.length > 0)) { payload = candidate; break; }
+        }
+        if (!payload) throw new Error('Generation failed. Please try again.');
+        const kit: StoredKit = { id: crypto.randomUUID(), title, courseLabel: 'AI-generated study material', overview: String(payload.overview || ''), chapters: Array.isArray(payload.chapters) ? payload.chapters : [], reviewPlan: Array.isArray(payload.reviewPlan) ? payload.reviewPlan : [], questions: Array.isArray(payload.questions) ? payload.questions : [], flashcards: Array.isArray(payload.flashcards) ? payload.flashcards : [], materials: sourceForKit ? [{ name: sourceName || 'Pasted study material', kind: 'notes', text: sourceForKit }] : [], createdAt: new Date().toISOString() };
         const raw = localStorage.getItem('lecture-study-kits'); const existing = raw ? JSON.parse(raw) : [];
         if (!Array.isArray(existing)) throw new Error('Generation failed. Please try again.');
         localStorage.setItem('lecture-study-kits', JSON.stringify([kit, ...existing.filter((item: any) => item?.id !== kit.id)]));
@@ -658,7 +669,7 @@ export default function AiAssistantPage() {
         window.location.assign('/kit/' + kit.id); return;
       }
       setCreateProgress('Writing and checking your document…');
-      const response = await fetch('/api/generate-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction: instruction || 'Create a clear study guide from the supplied source material.', source: combined, sourceName, profile: { age: user.age ?? null, grade: user.grade || 'Not provided' } }) });
+      const response = await fetch('/api/generate-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction: instruction || 'Create a clear study guide from the supplied source material.', source: combined, sourceName, imageDataUrl: sourceImageDataUrl || undefined, profile: { age: user.age ?? null, grade: user.grade || 'Not provided' } }) });
       const payload = await response.json().catch(() => null);
       if (!response.ok || !payload?.document || payload.document.type !== 'doc') throw new Error('Generation failed. Please try again.');
       setCreateProgress('Saving your document…');
@@ -798,7 +809,7 @@ export default function AiAssistantPage() {
                   {sourceName && <span className="max-w-[240px] truncate rounded-md bg-secondary px-2.5 py-2 text-xs text-muted-foreground" title={sourceName}>{sourceName}</span>}
                   {sourceName && <button type="button" onClick={() => { setSourceName(''); setSourceText(''); setSourceImageDataUrl(''); setAnnotationContext(''); }} className="rounded-md p-2 text-muted-foreground hover:bg-secondary" aria-label="Remove attached file"><X size={14}/></button>}
                 </div>
-                <button type="button" onClick={() => void createStudyMaterial()} disabled={createBusy || (!createPrompt.trim() && !sourceText.trim())} className="focus-ring inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-5 text-sm font-semibold text-primary-foreground disabled:opacity-50">{createBusy ? <Loader2 size={15} className="animate-spin"/> : <FileText size={15}/>} {createBusy ? 'Generating…' : 'Generate'}</button>
+                <button type="button" onClick={() => void createStudyMaterial()} disabled={createBusy || (!createPrompt.trim() && !sourceText.trim() && !sourceImageDataUrl)} className="focus-ring inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-5 text-sm font-semibold text-primary-foreground disabled:opacity-50">{createBusy ? <Loader2 size={15} className="animate-spin"/> : <FileText size={15}/>} {createBusy ? 'Generating…' : 'Generate'}</button>
               </div>
               {createBusy && <div className="mt-4 space-y-2" role="status"><p className="text-sm text-muted-foreground">{createProgress}</p><div className="h-1.5 overflow-hidden rounded-full bg-secondary"><div className="h-full w-2/3 animate-pulse rounded-full bg-primary"/></div></div>}
               {createError && <p role="alert" className="mt-3 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{createError}</p>}
