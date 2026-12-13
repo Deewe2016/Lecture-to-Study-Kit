@@ -19,7 +19,7 @@ export default async function handler(req, res) {
     "Use only supported TipTap nodes. Avoid empty nodes. Match language, vocabulary, and difficulty to the supplied age and grade.",
     "Ground claims in source material. For custom requests, create a useful structured study document."
   ].join("\n");
-  const user = "Student age: " + String(profile.age ?? "not provided") + "\nGrade: " + String(profile.grade || "not provided") + "\nSource: " + (sourceName || "not supplied") + "\nRequest: " + (instruction || "Create a study document from the source.") + "\n\nSOURCE MATERIAL:\n" + source;
+  const user = "Student age: " + String(profile.age ?? "not provided") + "\nGrade: " + String(profile.grade || "not provided") + "\nSource: " + (sourceName || "not supplied") + "\nSource URL for notebook references: " + sourceUrl + "\nRequest: " + (instruction || "Create a study document from the source.") + "\n\nSOURCE MATERIAL:\n" + source;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
       const userContent = imageDataUrl
