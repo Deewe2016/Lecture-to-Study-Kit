@@ -203,41 +203,26 @@ function markdownToTipTap(markdown, sourceFileName) {
 }
 
 function normalizeDocumentBlocks(nodes) {
-  const normalized = [];
+  const normalizeNode = (node, parentType = "") => {
+    if (!node || typeof node !== "object" || node.type === "hardBreak") return null;
 
-  for (const node of nodes) {
-    if (!node || typeof node !== "object") continue;
     const next = { ...node };
-
     if (Array.isArray(next.content)) {
       next.content = next.content
-        .filter((child) => child && child.type !== "hardBreak")
-        .map((child) => {
-          if (!child || typeof child !== "object") return child;
-          if (Array.isArray(child.content)) return { ...child, content: normalizeInlineNodes(child.content) };
-          return child;
-        });
+        .map((child) => normalizeNode(child, next.type))
+        .filter(Boolean);
     }
 
-    const isEmptyParagraph = next.type === "paragraph" && !extractText(next).trim();
-    if (isEmptyParagraph) continue;
+    if (next.type === "paragraph" && !extractText(next).trim()) {
+      if (parentType === "tableCell" || parentType === "tableHeader") return next;
+      return null;
+    }
 
-    normalized.push(next);
-  }
+    if (next.type === "listItem" && !next.content?.length) return null;
+    return next;
+  };
 
-  while (normalized.length && normalized[0].type === "paragraph" && !extractText(normalized[0]).trim()) normalized.shift();
-  while (normalized.length && normalized[normalized.length - 1].type === "paragraph" && !extractText(normalized[normalized.length - 1]).trim()) normalized.pop();
-  return normalized;
-}
-
-function normalizeInlineNodes(nodes) {
-  const result = [];
-  for (const node of nodes) {
-    if (!node || typeof node !== "object" || node.type === "hardBreak") continue;
-    if (node.type === "text" && typeof node.text === "string" && !node.text.length) continue;
-    result.push(node);
-  }
-  return result;
+  return nodes.map((node) => normalizeNode(node)).filter(Boolean);
 }
 
 function splitTableRow(row) {
