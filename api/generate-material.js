@@ -3,8 +3,9 @@ export default async function handler(req, res) {
   const instruction = typeof req.body?.instruction === "string" ? req.body.instruction.trim() : "";
   const source = typeof req.body?.source === "string" ? req.body.source.trim().slice(0, 48000) : "";
   const sourceName = typeof req.body?.sourceName === "string" ? req.body.sourceName.trim().slice(0, 180) : "";
+  const imageDataUrl = typeof req.body?.imageDataUrl === "string" && /^data:image\/(png|jpeg);base64,/.test(req.body.imageDataUrl) ? req.body.imageDataUrl : "";
   const profile = req.body?.profile && typeof req.body.profile === "object" ? req.body.profile : {};
-  if (!instruction && !source) return res.status(400).json({ error: "Generation failed. Please try again." });
+  if (!instruction && !source && !imageDataUrl) return res.status(400).json({ error: "Generation failed. Please try again." });
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) return res.status(500).json({ error: "Generation failed. Please try again." });
   const system = [
@@ -12,14 +13,17 @@ export default async function handler(req, res) {
     "Allowed nodes: doc, heading, paragraph, text, bulletList, orderedList, listItem, blockquote, hardBreak, table, tableRow, tableHeader, tableCell, taskList, taskItem.",
     "Allowed marks: bold, italic, underline, link. Never return HTML, scripts, style attributes, or raw markup.",
     "Use taskList and taskItem with attrs.checked=false for checklists.",
-    "For notebooks, organize notes into sections and include a source reference in every section, naming the source file and page or section where available.",
+    "For notebooks, organize notes into sections and include a source reference in every section, naming the source file and page or section where available. Include a link mark to /files for the source when no direct source URL is available.",
     "Use only supported TipTap nodes. Avoid empty nodes. Match language, vocabulary, and difficulty to the supplied age and grade.",
     "Ground claims in source material. For custom requests, create a useful structured study document."
   ].join("\n");
   const user = "Student age: " + String(profile.age ?? "not provided") + "\nGrade: " + String(profile.grade || "not provided") + "\nSource: " + (sourceName || "not supplied") + "\nRequest: " + (instruction || "Create a study document from the source.") + "\n\nSOURCE MATERIAL:\n" + source;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
-      const response = await fetch("https://api.groq.com/openai/v1/chat/completions", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + apiKey }, body: JSON.stringify({ model: process.env.GROQ_MODEL || "openai/gpt-oss-20b", temperature: 0.2, response_format: { type: "json_object" }, messages: [{ role: "system", content: system }, { role: "user", content: user }] }) });
+      const userContent = imageDataUrl
+        ? [{ type: "text", text: user + "\n\nRead the attached image as source material. Extract its relevant educational content before creating the requested document." }, { type: "image_url", image_url: { url: imageDataUrl } }]
+        : user;
+      const response = await fetch("https://api.groq.com/openai/v1/chat/completions", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + apiKey }, body: JSON.stringify({ model: imageDataUrl ? "qwen/qwen3.8-27b" : (process.env.GROQ_MODEL || "openai/gpt-oss-20b"), temperature: 0.2, response_format: { type: "json_object" }, messages: [{ role: "system", content: system }, { role: "user", content: userContent }] }) });
       if (!response.ok) throw new Error("provider request failed");
       const payload = await response.json();
       const parsed = JSON.parse(payload?.choices?.[0]?.message?.content || "");
