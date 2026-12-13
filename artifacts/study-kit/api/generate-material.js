@@ -14,7 +14,7 @@ export default async function handler(req, res) {
   const profile = body.profile && typeof body.profile === "object" ? body.profile : {};
   const age = Number.isInteger(Number(profile.age)) && Number(profile.age) > 0 ? Number(profile.age) : null;
   const grade = typeof profile.grade === "string" && profile.grade.trim() ? profile.grade.trim() : "Not provided";
-  const attachedFileName = sourceName && (sourceFileId || imageDataUrl || body.fileAttached === true) ? sourceName : "";
+  const attachedFileName = sourceName;
 
   if (!instruction && !source && !imageDataUrl) return res.status(400).json({ error: "Generation failed. Please try again." });
 
@@ -191,8 +191,7 @@ function markdownToTipTap(markdown, sourceFileName) {
   if (!content.length) {
     const fallback = String(markdown || "").split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean);
     for (const part of fallback) {
-      const node = paragraph(part);
-      if (node) content.push(node);
+      content.push({ type: "paragraph", content: [{ type: "text", text: part }] });
     }
   }
 
