@@ -659,7 +659,7 @@ export default function AiAssistantPage() {
         const response = await fetch('/api/generate-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction, source: combined, sourceName, sourceFileId, sourceUrl, imageDataUrl: sourceImageDataUrl || undefined, profile: { age: user.age ?? null, grade: user.grade || 'Not provided' } }) });
         const payload = await response.json().catch(() => null);
         const html = typeof payload?.html === 'string' ? payload.html : '';
-        if (!response.ok || !/<body\\b[^>]*>[\\s\\S]*?<\\/body>/i.test(html)) throw new Error('Generation failed. Please try again.');
+        if (!response.ok || !/<body\b[^>]*>[\s\S]*?<\/body>/i.test(html)) throw new Error('Generation failed. Please try again.');
         setGeneratedInteractiveHtml(html);
         setGeneratedInteractiveTitle(String(payload.title || instruction || 'Interactive Study Material').slice(0, 120));
         setShowInteractiveCode(false);
