@@ -21,17 +21,30 @@ export default async function handler(req, res) {
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) return res.status(500).json({ error: "Generation failed. Please try again." });
 
+  const isInteractiveRequest = /\b(interactive|game|matching|match-up|simulator|simulation|calculator|practice tool|web app|drag[- ]and[- ]drop|clickable|builder|generator|timer|tracker)\b/i.test(instruction);
+  const isProgrammingRequest = /\b(code|program|script|function|algorithm|python|javascript|typescript|html|css|java|c\+\+|c#|ruby|swift|kotlin|sql|bash|shell|react)\b/i.test(instruction);
   const isVocabularyRequest = /\b(vocab(?:ulary)?|word\s*list|verbal reasoning|definitions|words)\b/i.test(instruction);
-  const system = [
-    "Create complete, accurate study material in Markdown. Return the actual study material, not JSON and not an explanation of what you would create.",
-    "Use Markdown headings, paragraphs, bullet lists, numbered lists, and GitHub-flavored Markdown tables whenever they make the material clearer.",
-    "Do not include a source URL, file path, or source line unless the user explicitly asks for one.",
-    "Adapt vocabulary, explanations, examples, and difficulty to the student's age and school grade. Keep definitions clear, friendly, and age-appropriate.",
-    isVocabularyRequest
-      ? "For a vocabulary or verbal-reasoning word-list request, start with a clear Markdown heading, then provide a numbered list. Each item must contain one useful word in bold followed by a short, student-friendly definition and, when helpful, a brief example. Include a substantial set of relevant words, not just a few."
-      : "Organize the response with a useful title and clear sections. Include enough detail to fulfill the request, but do not add unrelated material.",
-    "If a source file is supplied, use it as context and do not invent facts that contradict it."
-  ].join("\n");
+  const system = isInteractiveRequest
+    ? [
+        "Create one complete, self-contained HTML document for the requested interactive learning activity.",
+        "Put all CSS inside inline style elements and all JavaScript inside inline script elements. Do not use external scripts, stylesheets, fonts, images, libraries, URLs, network requests, fetch, XMLHttpRequest, WebSocket, or service workers.",
+        "Include a Content-Security-Policy meta tag as the first element inside head with exactly: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'.",
+        "Make the activity fully usable with mouse, keyboard, and touch where appropriate. Include clear instructions, feedback, and a way to restart. Keep the design responsive and accessible.",
+        "Calibrate the vocabulary, wording, examples, and difficulty to the student's age and school grade. Avoid collecting or transmitting personal information.",
+        "Return only the HTML source, with html, head, and body elements. Do not wrap it in Markdown fences or add commentary."
+      ].join("\n")
+    : [
+        "Create complete, accurate study material in Markdown. Return the actual study material, not JSON and not an explanation of what you would create.",
+        "Use Markdown headings, paragraphs, bullet lists, numbered lists, and GitHub-flavored Markdown tables whenever they make the material clearer.",
+        "Do not include a source URL, file path, or source line unless the user explicitly asks for one.",
+        "Adapt vocabulary, explanations, examples, and difficulty to the student's age and school grade. Keep definitions clear, friendly, and age-appropriate.",
+        isProgrammingRequest
+          ? "For programming requests, explain the approach briefly, then provide the complete working program in a fenced Markdown code block. Put the correct language identifier immediately after the opening fence. Preserve correct indentation and include short, age-appropriate explanations of important parts. Do not put code in a table."
+          : isVocabularyRequest
+            ? "For a vocabulary or verbal-reasoning word-list request, start with a clear Markdown heading, then provide a numbered list. Each item must contain one useful word in bold followed by a short, student-friendly definition and, when helpful, a brief example. Include a substantial set of relevant words, not just a few."
+            : "Organize the response with a useful title and clear sections. Include enough detail to fulfill the request, but do not add unrelated material.",
+        "If a source file is supplied, use it as context and do not invent facts that contradict it."
+      ].join("\n");
 
   const userParts = [
     "Student age: " + (age === null ? "not provided" : String(age)),
@@ -76,6 +89,15 @@ export default async function handler(req, res) {
       }
 
       const markdown = messageContent.trim();
+      if (isInteractiveRequest) {
+        const html = prepareInteractiveHtml(markdown);
+        if (!html || !/<body\b[^>]*>[\s\S]*?<\/body>/i.test(html)) {
+          throw new Error("Groq returned empty or incomplete interactive HTML.");
+        }
+        const title = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.replace(/<[^>]+>/g, "").trim()
+          || instruction.slice(0, 120) || "Interactive Study Material";
+        return res.status(200).json({ title, html });
+      }
       const document = markdownToTipTap(markdown, attachedFileName);
       const bodyText = extractText(document);
       if (!document.content?.length || bodyText.trim().length < 20) {
@@ -91,6 +113,20 @@ export default async function handler(req, res) {
   }
 
   return res.status(502).json({ error: "Generation failed. Please try again." });
+}
+
+function prepareInteractiveHtml(value) {
+  let html = String(value || "").trim()
+    .replace(/^\s*\`\`\`(?:html)?\s*\n/i, "")
+    .replace(/\n\`\`\`\s*$/i, "")
+    .trim();
+  if (!html || !/<body\b[^>]*>/i.test(html) || !/<\/body>/i.test(html)) return "";
+  const csp = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'">';
+  html = html.replace(/<meta\s+http-equiv=["']Content-Security-Policy["'][^>]*>/ig, "");
+  if (/<head\b[^>]*>/i.test(html)) html = html.replace(/<head\b[^>]*>/i, head => head + csp);
+  else if (/<html\b[^>]*>/i.test(html)) html = html.replace(/<html\b[^>]*>/i, tag => tag + "<head>" + csp + "</head>");
+  else html = "<!doctype html><html><head>" + csp + "</head>" + html + "</html>";
+  return html;
 }
 
 function markdownToTipTap(markdown, sourceFileName) {
