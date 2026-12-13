@@ -5,6 +5,7 @@ import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { FileText, FolderOpen, Loader2, Maximize2, MessageCircle, Minimize2, Save, Send, Upload, X } from 'lucide-react';
 import { authenticatedFetch, getAccessToken, getStoredUser } from '@/lib/auth';
 import { Marked } from 'marked';
+import { saveKit, type StoredKit } from '@/lib/kit-store';
 import DOMPurify from 'dompurify';
 
 type FileRow = { id: string; name: string; storage_path: string; size: number; type: string; created_at: string };
@@ -340,6 +341,11 @@ export default function AiAssistantPage() {
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatBusy, setChatBusy] = useState(false);
   const [askPanelOpen, setAskPanelOpen] = useState(false);
+  const [assistantTab, setAssistantTab] = useState<'grade' | 'create'>('grade');
+  const [createPrompt, setCreatePrompt] = useState('');
+  const [createBusy, setCreateBusy] = useState(false);
+  const [createProgress, setCreateProgress] = useState('');
+  const [createError, setCreateError] = useState('');
 
   const apiRequest = async (action: string, payload: Record<string, unknown>) => {
     const requestBody = { action, ...payload };
@@ -624,6 +630,49 @@ export default function AiAssistantPage() {
     }
   };
 
+  const createStudyMaterial = async () => {
+    const instruction = createPrompt.trim();
+    const material = sourceText.trim();
+    if (!instruction && !material) { setCreateError('Describe what you want to create or attach a source file.'); return; }
+    if (!user?.id) { setCreateError('Please sign in before creating study material.'); return; }
+    const requestText = [instruction, material ? '\n\nSOURCE MATERIAL:\n' + contentWithAnnotations() : ''].filter(Boolean).join('');
+    const combined = requestText.slice(0, 48000);
+    const lower = instruction.toLowerCase();
+    const kind = /\b(flash ?cards?|study cards?)\b/.test(lower) ? 'flashcards' : /\b(quizzes?|practice tests?|multiple[- ]choice)\b/.test(lower) ? 'quiz' : 'document';
+    setCreateBusy(true); setCreateProgress('Preparing your study material…'); setCreateError(''); setNotice('');
+    try {
+      if (kind !== 'document') {
+        setCreateProgress(kind === 'flashcards' ? 'Creating interactive flashcards…' : 'Creating an interactive quiz…');
+        const title = instruction.replace(/^(make|create|generate|build)\s+/i, '').slice(0, 90) || sourceName || 'Study material';
+        const response = await fetch('/api/generate-kit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, prompt: material ? '' : instruction, planDays: 7, syllabus: 'Student age: ' + (user.age ?? 'not provided') + '; school grade: ' + (user.grade || 'not provided') + '. Calibrate language and difficulty to this level.', materials: material ? [{ name: sourceName || 'Pasted study material', kind: 'notes', text: combined }] : [] }) });
+        const payload = await response.json().catch(() => null);
+        const cards = Array.isArray(payload?.flashcards) ? payload.flashcards : [];
+        const questions = Array.isArray(payload?.questions) ? payload.questions : [];
+        if (!response.ok || (kind === 'flashcards' ? cards.length === 0 : questions.length === 0)) throw new Error('Generation failed. Please try again.');
+        const kit: StoredKit = { id: crypto.randomUUID(), title, courseLabel: 'AI-generated study material', overview: String(payload.overview || ''), chapters: Array.isArray(payload.chapters) ? payload.chapters : [], reviewPlan: Array.isArray(payload.reviewPlan) ? payload.reviewPlan : [], questions, flashcards: cards, materials: material ? [{ name: sourceName || 'Pasted study material', kind: 'notes', text: combined }] : [], createdAt: new Date().toISOString() };
+        const raw = localStorage.getItem('lecture-study-kits'); const existing = raw ? JSON.parse(raw) : [];
+        if (!Array.isArray(existing)) throw new Error('Generation failed. Please try again.');
+        localStorage.setItem('lecture-study-kits', JSON.stringify([kit, ...existing.filter((item: any) => item?.id !== kit.id)]));
+        await saveKit(kit);
+        setNotice(kind === 'flashcards' ? 'Flashcards saved to Files.' : 'Quiz saved to Files.');
+        window.location.assign('/kit/' + kit.id); return;
+      }
+      setCreateProgress('Writing and checking your document…');
+      const response = await fetch('/api/generate-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction: instruction || 'Create a clear study guide from the supplied source material.', source: combined, sourceName, profile: { age: user.age ?? null, grade: user.grade || 'Not provided' } }) });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || !payload?.document || payload.document.type !== 'doc') throw new Error('Generation failed. Please try again.');
+      setCreateProgress('Saving your document…');
+      const title = String(payload.title || instruction || 'Study Material').slice(0, 120);
+      const rootResponse = await authenticatedFetch(SUPABASE_URL + '/rest/v1/folders?select=id&owner_id=eq.' + encodeURIComponent(user.id) + '&parent_folder_id=is.null&name=eq.My%20Files&limit=1', { headers: { apikey: SUPABASE_ANON_KEY } });
+      let roots = await rootResponse.json().catch(() => []); if (!rootResponse.ok) throw new Error('Generation failed. Please try again.');
+      let folderId = roots?.[0]?.id;
+      if (!folderId) { const createRoot = await authenticatedFetch(SUPABASE_URL + '/rest/v1/folders?select=id', { method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation' }, body: JSON.stringify({ name: 'My Files', owner_id: user.id, parent_folder_id: null }) }); roots = await createRoot.json().catch(() => []); if (!createRoot.ok || !roots?.[0]?.id) throw new Error('Generation failed. Please try again.'); folderId = roots[0].id; }
+      const created = await authenticatedFetch(SUPABASE_URL + '/rest/v1/documents?select=id', { method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation' }, body: JSON.stringify({ title, content: payload.document, owner_id: user.id, folder_id: folderId }) });
+      const rows = await created.json().catch(() => []); if (!created.ok || !rows?.[0]?.id) throw new Error('Generation failed. Please try again.');
+      window.location.assign('/document/' + rows[0].id);
+    } catch { setCreateError('Generation failed. Please try again.'); setCreateProgress(''); }
+    finally { setCreateBusy(false); }
+  };
   const sendMessage = async (event: FormEvent) => {
     event.preventDefault();
     const question = chatInput.trim();
@@ -733,6 +782,30 @@ export default function AiAssistantPage() {
 
       <div className={`grid flex-1 items-start gap-5 ${askPanelOpen ? 'lg:grid-cols-[minmax(0,1fr)_minmax(300px,360px)]' : 'grid-cols-1'}`}>
         <section className="min-w-0 space-y-5">
+          <div className="flex gap-2 border-b border-border pb-2">
+            <button type="button" onClick={() => setAssistantTab('grade')} aria-pressed={assistantTab === 'grade'} className={assistantTab === 'grade' ? 'rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground' : 'rounded-lg px-4 py-2 text-sm font-semibold text-muted-foreground hover:bg-secondary'}>Grade</button>
+            <button type="button" onClick={() => setAssistantTab('create')} aria-pressed={assistantTab === 'create'} className={assistantTab === 'create' ? 'rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground' : 'rounded-lg px-4 py-2 text-sm font-semibold text-muted-foreground hover:bg-secondary'}>Create</button>
+          </div>
+          {assistantTab === 'create' ? (
+            <section className="rounded-xl border border-border bg-card p-5">
+              <h2 className="text-lg font-semibold">Create Study Material</h2>
+              <p className="mt-1 text-sm text-muted-foreground">Describe what you want to make, paste notes, or attach a source file.</p>
+              <textarea value={createPrompt} onChange={event => setCreatePrompt(event.target.value)} rows={9} disabled={createBusy} placeholder="For example: Make a study guide on photosynthesis, create a checklist for my history project, or make 15 flashcards about fractions." className="focus-ring mt-4 w-full resize-y rounded-lg border border-input bg-background px-4 py-3 text-sm leading-6 outline-none placeholder:text-muted-foreground disabled:opacity-60" />
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button type="button" onClick={() => { void loadLibrary(); }} disabled={createBusy || loadingLibrary} className="focus-ring inline-flex h-9 items-center gap-2 rounded-lg border border-border px-3 text-sm hover:bg-secondary"><FolderOpen size={15}/> Choose from Files</button>
+                  <button type="button" onClick={() => fileInputRef.current?.click()} disabled={createBusy} className="focus-ring inline-flex h-9 items-center gap-2 rounded-lg border border-border px-3 text-sm hover:bg-secondary"><Upload size={15}/> Upload file</button>
+                  {sourceName && <span className="max-w-[240px] truncate rounded-md bg-secondary px-2.5 py-2 text-xs text-muted-foreground" title={sourceName}>{sourceName}</span>}
+                  {sourceName && <button type="button" onClick={() => { setSourceName(''); setSourceText(''); setSourceImageDataUrl(''); setAnnotationContext(''); }} className="rounded-md p-2 text-muted-foreground hover:bg-secondary" aria-label="Remove attached file"><X size={14}/></button>}
+                </div>
+                <button type="button" onClick={() => void createStudyMaterial()} disabled={createBusy || (!createPrompt.trim() && !sourceText.trim())} className="focus-ring inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-5 text-sm font-semibold text-primary-foreground disabled:opacity-50">{createBusy ? <Loader2 size={15} className="animate-spin"/> : <FileText size={15}/>} {createBusy ? 'Generating…' : 'Generate'}</button>
+              </div>
+              {createBusy && <div className="mt-4 space-y-2" role="status"><p className="text-sm text-muted-foreground">{createProgress}</p><div className="h-1.5 overflow-hidden rounded-full bg-secondary"><div className="h-full w-2/3 animate-pulse rounded-full bg-primary"/></div></div>}
+              {createError && <p role="alert" className="mt-3 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{createError}</p>}
+              <p className="mt-4 text-xs text-muted-foreground">Difficulty and wording are calibrated to your profile: age {user?.age ?? 'not set'}, grade {user?.grade || 'not set'}.</p>
+            </section>
+          ) : (
+          <>
           <section className="rounded-xl border border-border bg-card p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -837,6 +910,7 @@ export default function AiAssistantPage() {
           {error && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
           {notice && <p role="status" className="text-xs text-muted-foreground">{notice}</p>}
           {!sourceName && !gradeResult && <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">Your grading workspace will appear here after you add an assignment.</p>}
+          </>)}
         </section>
 
         {askPanelOpen && <aside className="flex min-h-[70vh] min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card lg:sticky lg:top-4 lg:h-[calc(100dvh-2rem)] lg:min-h-[560px]">
