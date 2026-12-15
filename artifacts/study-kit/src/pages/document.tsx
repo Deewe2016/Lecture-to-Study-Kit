@@ -660,7 +660,7 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
             </div>
           ))}
           <div className="document-editor-layer">
-            <div onMouseUp={captureSelection} onKeyUp={captureSelection}><EditorContent editor={editor} /></div>
+            <div><EditorContent editor={editor} /></div>
           </div>
         </div>
       </section>
