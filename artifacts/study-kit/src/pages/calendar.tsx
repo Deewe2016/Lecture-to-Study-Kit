@@ -61,6 +61,7 @@ type RecurrenceRule = {
 };
 
 type UserRow = { id: string; email?: string; display_name: string };
+type InviteRow = { id: string; event_id: string; user_id: string };
 type AttachmentRow = {
   id: string;
   event_id: string;
