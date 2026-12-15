@@ -13,7 +13,7 @@ type NotificationRow = {
   created_at: string;
 };
 
-const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL || '').replace(/\\/$/, '');
+const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL || '').replace(/\/+$/, '');
 const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
 
 function relativeTime(value: string) {
