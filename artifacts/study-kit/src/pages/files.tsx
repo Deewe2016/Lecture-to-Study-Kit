@@ -1304,8 +1304,8 @@ export default function FilesPage() {
   }, [visibleFiles, selected, search]);
   const currentDocuments = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return visibleDocuments.filter(d => d.folder_id === selected && (!q || d.title.toLowerCase().includes(q)));
-  }, [visibleDocuments, selected, search]);
+    return visibleDocuments.filter(d => (section === 'shared' || d.folder_id === selected) && (!q || d.title.toLowerCase().includes(q)));
+  }, [visibleDocuments, selected, search, section]);
   const totalBytes = mine.reduce((n,f) => n + Number(f.size || 0), 0);
   const quick = folders.filter(f => pinned.includes(f.id) && f.owner_id === me?.id);
   const root = folders.find(f => f.owner_id === me?.id && f.parent_folder_id === null);
