@@ -11,13 +11,10 @@ import FileAnnotationViewer from '@/components/file-annotation';
 
 type FolderRow = { id: string; name: string; parent_folder_id: string | null; owner_id: string; created_at: string };
 type FileRow = { id: string; name: string; folder_id: string | null; owner_id: string; storage_path: string; size: number; type: string; created_at: string };
-type ShareRow = { id: string; file_id: string | null; folder_id: string | null; shared_with_user_id: string; shared_by_user_id: string; created_at: string };
 type DocumentRow = { id: string; title: string; content: any; owner_id: string; folder_id: string | null; created_at: string; updated_at: string };
-type DocumentShareRow = { id: string; document_id: string; shared_with_user_id: string; shared_by_user_id: string; created_at: string };
+type DocumentShareRow = { id: string; document_id: string; owner_id: string; shared_with_user_id: string; role: 'viewer' | 'commenter' | 'editor'; created_at: string };
 type WhiteboardRow = { id: string; title: string; content: any; owner_id: string; folder_id: string | null; created_at: string; updated_at: string };
-type WhiteboardShareRow = { id: string; whiteboard_id: string; shared_with_user_id: string; shared_by_user_id: string; created_at: string };
 type AnnotationListRow = { file_id: string; owner_id: string };
-type UserRow = { id: string; email: string; display_name: string };
 
 const url = (import.meta.env.VITE_SUPABASE_URL || '').replace(/\/$/, '');
 const anon = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
@@ -1158,11 +1155,9 @@ export default function FilesPage() {
   const me = getStoredUser();
   const [folders, setFolders] = useState<FolderRow[]>([]);
   const [files, setFiles] = useState<FileRow[]>([]);
-  const [shares, setShares] = useState<ShareRow[]>([]);
   const [documents, setDocuments] = useState<DocumentRow[]>([]);
   const [documentShares, setDocumentShares] = useState<DocumentShareRow[]>([]);
   const [whiteboards, setWhiteboards] = useState<WhiteboardRow[]>([]);
-  const [whiteboardShares, setWhiteboardShares] = useState<WhiteboardShareRow[]>([]);
   const [newMenuOpen, setNewMenuOpen] = useState(false);
   const newMenuRef = useRef<HTMLDivElement>(null);
   const [kits, setKits] = useState<LocalKit[]>(() => readLocalKits());
@@ -1179,14 +1174,13 @@ export default function FilesPage() {
   const [menu, setMenu] = useState<string | null>(null);
   const [modal, setModal] = useState<{ file: FileRow; url?: string; annotating?: boolean } | null>(null);
   const [annotatedFileIds, setAnnotatedFileIds] = useState<Set<string>>(() => new Set());
-  const [dialog, setDialog] = useState<{ kind: 'folder' | 'rename' | 'share' | 'document-share' | 'whiteboard-share' | 'move'; id?: string; name?: string; fileId?: string } | null>(null);
+  const [dialog, setDialog] = useState<{ kind: 'folder' | 'rename' | 'move'; id?: string; name?: string } | null>(null);
   const [moveItem, setMoveItem] = useState<{ kind: 'file' | 'folder' | 'document' | 'whiteboard'; id: string; name: string; currentFolderId: string | null } | null>(null);
   const [moveTargetId, setMoveTargetId] = useState('');
   const [deleteDialog, setDeleteDialog] = useState<{ kind: 'file' | 'document' | 'kit' | 'whiteboard'; id: string; name: string } | null>(null);
   const [dialogValue, setDialogValue] = useState('');
   const [editingItem, setEditingItem] = useState<{ kind: 'file' | 'folder' | 'document' | 'whiteboard'; id: string } | null>(null);
   const [editingValue, setEditingValue] = useState('');
-  const [sharedUser, setSharedUser] = useState<UserRow[]>([]);
   const [pinned, setPinned] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem('flexus-file-pins') || '[]'); } catch { return []; }
   });
@@ -1195,24 +1189,20 @@ export default function FilesPage() {
     if (!me) return;
     setError('');
     try {
-      const [fs, fl, sh, docs, docShares, wbs, wbShares, annotations] = await Promise.all([
+      const [fs, fl, docs, docShares, wbs, annotations] = await Promise.all([
         api<FolderRow[]>('/rest/v1/folders?select=*&order=name.asc'),
         api<FileRow[]>('/rest/v1/files?select=*&order=created_at.desc'),
-        api<ShareRow[]>('/rest/v1/file_shares?select=*'),
         api<DocumentRow[]>('/rest/v1/documents?select=*&order=updated_at.desc'),
         api<DocumentShareRow[]>('/rest/v1/document_shares?select=*'),
         api<WhiteboardRow[]>('/rest/v1/whiteboards?select=*&order=updated_at.desc'),
-        api<WhiteboardShareRow[]>('/rest/v1/whiteboard_shares?select=*'),
         api<AnnotationListRow[]>(`/rest/v1/annotations?select=file_id,owner_id&owner_id=eq.${encodeURIComponent(me.id)}`),
       ]);
       const normalizedFolders = await ensureRoot(fs);
       setFolders(normalizedFolders);
       setFiles(fl);
-      setShares(sh);
       setDocuments(docs);
       setDocumentShares(docShares);
       setWhiteboards(wbs);
-      setWhiteboardShares(wbShares);
       setAnnotatedFileIds(new Set(annotations.map(annotation => annotation.file_id).filter(Boolean)));
       setKits(readLocalKits());
     } catch (e) {
@@ -1292,26 +1282,13 @@ export default function FilesPage() {
   };
 
   const mine = useMemo(() => files.filter(f => f.owner_id === me?.id), [files, me?.id]);
-  const directShared = useMemo(() => files.filter(f => shares.some(s => s.file_id === f.id && s.shared_with_user_id === me?.id)), [files, shares, me?.id]);
-  const sharedFolderIds = useMemo(() => {
-    const ids = new Set<string>();
-    shares.filter(s => s.folder_id && s.shared_with_user_id === me?.id).forEach(s => ids.add(s.folder_id!));
-    let changed = true;
-    while (changed) {
-      changed = false;
-      folders.forEach(f => { if (f.parent_folder_id && ids.has(f.parent_folder_id) && !ids.has(f.id)) { ids.add(f.id); changed = true; } });
-    }
-    return ids;
-  }, [folders, shares, me?.id]);
-  const sharedFiles = useMemo(() => files.filter(f => directShared.includes(f) || (f.folder_id && sharedFolderIds.has(f.folder_id))), [files, directShared, sharedFolderIds]);
   const mineDocuments = useMemo(() => documents.filter(d => d.owner_id === me?.id), [documents, me?.id]);
   const sharedDocuments = useMemo(() => documents.filter(d => documentShares.some(s => s.document_id === d.id && s.shared_with_user_id === me?.id)), [documents, documentShares, me?.id]);
   const mineWhiteboards = useMemo(() => whiteboards.filter(w => w.owner_id === me?.id), [whiteboards, me?.id]);
-  const sharedWhiteboards = useMemo(() => whiteboards.filter(w => whiteboardShares.some(s => s.whiteboard_id === w.id && s.shared_with_user_id === me?.id)), [whiteboards, whiteboardShares, me?.id]);
-  const visibleFolders = section === 'mine' ? folders.filter(f => f.owner_id === me?.id) : folders.filter(f => sharedFolderIds.has(f.id));
-  const visibleFiles = section === 'mine' ? mine : sharedFiles;
+  const visibleFolders = section === 'mine' ? folders.filter(f => f.owner_id === me?.id) : [];
+  const visibleFiles = section === 'mine' ? mine : [];
   const visibleDocuments = section === 'mine' ? mineDocuments : sharedDocuments;
-  const visibleWhiteboards = section === 'mine' ? mineWhiteboards : sharedWhiteboards;
+  const visibleWhiteboards = section === 'mine' ? mineWhiteboards : [];
   const currentWhiteboards = useMemo(() => {
     const q = search.trim().toLowerCase();
     return visibleWhiteboards.filter(w => (!selected || w.folder_id === selected) && (!q || w.title.toLowerCase().includes(q)));
@@ -1334,9 +1311,9 @@ export default function FilesPage() {
   const root = folders.find(f => f.owner_id === me?.id && f.parent_folder_id === null);
   const studyKitsFolder = folders.find(f => isStudyKitsFolder(f, root?.id));
   const studyKits = studyKitsFolder ? kits : [];
-  const recentItems = [...(section === 'mine' ? mine : sharedFiles).slice(0, 4).map(file => ({ kind: 'file' as const, date: file.created_at, file })),
+  const recentItems = [...(section === 'mine' ? mine : []).slice(0, 4).map(file => ({ kind: 'file' as const, date: file.created_at, file })),
     ...(section === 'mine' ? mineDocuments : sharedDocuments).slice(0, 4).map(document => ({ kind: 'document' as const, date: document.updated_at, document })),
-    ...(section === 'mine' ? mineWhiteboards : sharedWhiteboards).slice(0, 4).map(whiteboard => ({ kind: 'whiteboard' as const, date: whiteboard.updated_at, whiteboard })),
+    ...(section === 'mine' ? mineWhiteboards : []).slice(0, 4).map(whiteboard => ({ kind: 'whiteboard' as const, date: whiteboard.updated_at, whiteboard })),
     ...(section === 'mine' ? studyKits : []).slice(0, 3).map(kit => ({ kind: 'kit' as const, date: kit.createdAt || '', kit }))]
     .sort((a, b) => +new Date(b.date || 0) - +new Date(a.date || 0))
     .slice(0, 8);
@@ -1617,7 +1594,6 @@ export default function FilesPage() {
       }
 
       setFiles(prev => prev.filter(f => f.id !== file.id));
-      setShares(prev => prev.filter(share => share.file_id !== file.id));
       console.info('[Files] Deleted file', { fileId: file.id, storagePath: file.storage_path });
     } catch (e) {
       console.error('[Files] Failed to delete file', {
@@ -1651,7 +1627,6 @@ export default function FilesPage() {
       if (pending.kind === 'whiteboard') {
         await api(`/rest/v1/whiteboards?id=eq.${encodeURIComponent(pending.id)}`, { method: 'DELETE' });
         setWhiteboards(prev => prev.filter(whiteboard => whiteboard.id !== pending.id));
-        setWhiteboardShares(prev => prev.filter(share => share.whiteboard_id !== pending.id));
         setDeleteDialog(null);
         return;
       }
@@ -1700,28 +1675,6 @@ export default function FilesPage() {
     } finally {
       setBusy(false);
     }
-  };
-
-  const searchUsers = async (q: string) => {
-    setDialogValue(q);
-    if (q.trim().length < 2) { setSharedUser([]); return; }
-    try {
-      const found = await api<UserRow[]>(`/rest/v1/users?select=id,email,display_name&id=neq.${me?.id}&or=(email.ilike.*${encodeURIComponent(q)}*,display_name.ilike.*${encodeURIComponent(q)}*)&limit=8`);
-      setSharedUser(found);
-    } catch { setSharedUser([]); }
-  };
-
-  const share = async (user: UserRow) => {
-    if (!dialog) return;
-    setBusy(true);
-    try {
-      const body = dialog.kind === 'share' && dialog.fileId
-        ? { file_id: dialog.fileId, shared_with_user_id: user.id, shared_by_user_id: me?.id }
-        : { folder_id: dialog.id, shared_with_user_id: user.id, shared_by_user_id: me?.id };
-      await api('/rest/v1/file_shares', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify(body) });
-      setDialog(null); setSharedUser([]);
-    } catch (e) { setError(e instanceof Error ? e.message : 'Could not share.'); }
-    finally { setBusy(false); }
   };
 
   const createWhiteboard = async () => {
@@ -1792,17 +1745,6 @@ export default function FilesPage() {
     }
   };
 
-  const shareWhiteboard = async (user: UserRow) => {
-    if (!dialog?.id || !me) return;
-    setBusy(true);
-    try {
-      await api('/rest/v1/whiteboard_shares', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ whiteboard_id: dialog.id, shared_with_user_id: user.id, shared_by_user_id: me.id }) });
-      setDialog(null); setSharedUser([]);
-      await load();
-    } catch (e) { setError(e instanceof Error ? e.message : 'Could not share whiteboard.'); }
-    finally { setBusy(false); }
-  };
-
   const renameWhiteboard = async (whiteboard: WhiteboardRow, nextName: string) => {
     const title = nextName.trim();
     if (!title || title === whiteboard.title) return;
@@ -1834,17 +1776,6 @@ export default function FilesPage() {
     finally { setBusy(false); }
   };
 
-  const shareDocument = async (user: UserRow) => {
-    if (!dialog?.id || !me) return;
-    setBusy(true);
-    try {
-      await api('/rest/v1/document_shares', { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ document_id: dialog.id, shared_with_user_id: user.id, shared_by_user_id: me.id }) });
-      setDialog(null); setSharedUser([]);
-      await load();
-    } catch (e) { setError(e instanceof Error ? e.message : 'Could not share document.'); }
-    finally { setBusy(false); }
-  };
-
   const togglePin = (id: string) => setPinned(p => p.includes(id) ? p.filter(x => x !== id) : [...p, id]);
 
   const folderTree = (parent: string | null, depth = 0): JSX.Element[] => children(parent).map(folder => (
@@ -1867,7 +1798,6 @@ export default function FilesPage() {
       {menu === folder.id && <div className="ml-auto mr-1 flex items-center gap-1 rounded-lg border border-border bg-card p-1 shadow-xl">
         <button onClick={() => { setEditingItem({kind:'folder',id:folder.id}); setEditingValue(folder.name); setMenu(null); }} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs hover:bg-secondary" title="Rename"><Pencil size={13}/> Rename</button>
         <button onClick={() => { togglePin(folder.id); setMenu(null); }} className="rounded p-1.5 hover:bg-secondary" title="Pin"><Pin size={13}/></button>
-        <button onClick={() => { setDialog({ kind:'share', id:folder.id }); setDialogValue(''); setMenu(null); }} className="rounded p-1.5 hover:bg-secondary" title="Share"><Share2 size={13}/></button>
         {folder.id !== root?.id && <button onClick={() => openMoveDialog({kind:'folder',id:folder.id,name:folder.name,currentFolderId:folder.parent_folder_id})} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs hover:bg-secondary" title="Move"><Move size={13}/> Move</button>}
         {folder.id !== root?.id && <button onClick={() => { void deleteFolder(folder.id); setMenu(null); }} className="rounded p-1.5 text-red-300 hover:bg-secondary" title="Delete"><Trash2 size={13}/></button>}
       </div>}
@@ -1884,18 +1814,6 @@ export default function FilesPage() {
       if (Array.isArray(stored)) localStorage.setItem(KIT_STORAGE, JSON.stringify(stored.map((item: LocalKit) => item.id === kit.id ? { ...item, title: next } : item)));
       setKits(prev => prev.map(item => item.id === kit.id ? { ...item, title: next } : item));
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not rename study kit.'); }
-  };
-
-  const shareStudyKit = async (kit: LocalKit) => {
-    const shareUrl = `${window.location.origin}/kit/${kit.id}`;
-    try {
-      if (navigator.share) await navigator.share({ title: kit.title, url: shareUrl });
-      else if (navigator.clipboard) { await navigator.clipboard.writeText(shareUrl); setError(''); }
-      else throw new Error('Sharing is not available in this browser.');
-    } catch (e) {
-      if (e instanceof DOMException && e.name === 'AbortError') return;
-      setError(e instanceof Error ? e.message : 'Could not share study kit.');
-    }
   };
 
   const readPdfText = async (file: FileRow): Promise<string> => {
@@ -1939,7 +1857,6 @@ export default function FilesPage() {
           <button type="button" onClick={() => setMenu(menu === 'kit:' + kit.id ? null : 'kit:' + kit.id)} className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary" aria-label="More options"><MoreHorizontal size={14}/></button>
           {menu === 'kit:' + kit.id && <div className="absolute right-0 top-8 z-20 w-40 rounded-lg border border-border bg-card p-1 shadow-xl">
             <button type="button" onClick={() => { void renameStudyKit(kit); setMenu(null); }} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><Pencil size={13}/> Rename</button>
-            <button type="button" onClick={() => { void shareStudyKit(kit); setMenu(null); }} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><Share2 size={13}/> Share</button>
             <button type="button" onClick={() => { setDeleteDialog({ kind: 'kit', id: kit.id, name: kit.title }); setMenu(null); }} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs text-red-300 hover:bg-secondary"><Trash2 size={13}/> Delete</button>
             <button type="button" onClick={() => { window.location.assign('/kit/' + kit.id); setMenu(null); }} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><BookOpen size={13}/> Open</button>
           </div>}
@@ -1981,7 +1898,6 @@ export default function FilesPage() {
           {menu === 'wb:' + whiteboard.id && <div className="absolute right-0 top-8 z-20 w-40 rounded-lg border border-border bg-card p-1 shadow-xl">
             <button type="button" onClick={() => openMoveDialog({kind:'whiteboard',id:whiteboard.id,name:whiteboard.title,currentFolderId:whiteboard.folder_id})} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><Move size={13}/> Move</button>
             <button type="button" onClick={() => { const next = window.prompt('Rename whiteboard', whiteboard.title)?.trim(); if (next && next !== whiteboard.title) void renameWhiteboard(whiteboard, next); setMenu(null); }} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><Pencil size={13}/> Rename</button>
-            <button type="button" onClick={() => { setDialog({ kind:'whiteboard-share', id:whiteboard.id }); setDialogValue(''); setSharedUser([]); setMenu(null); }} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><Share2 size={13}/> Share</button>
             <button type="button" onClick={() => { setDeleteDialog({ kind:'whiteboard', id:whiteboard.id, name:whiteboard.title }); setMenu(null); }} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs text-red-300 hover:bg-secondary"><Trash2 size={13}/> Delete</button>
           </div>}
         </div>
@@ -2003,7 +1919,6 @@ export default function FilesPage() {
             {menu === 'doc:' + document.id && <div className="absolute right-0 top-8 z-20 w-40 rounded-lg border border-border bg-card p-1 shadow-xl">
               <button type="button" onClick={() => openMoveDialog({kind:'document',id:document.id,name:document.title,currentFolderId:document.folder_id})} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><Move size={13}/> Move</button>
               <button type="button" onClick={() => { const next = window.prompt('Rename document', document.title)?.trim(); if (next && next !== document.title) void (async () => { setBusy(true); try { await api(`/rest/v1/documents?id=eq.${document.id}`, { method: 'PATCH', body: JSON.stringify({ title: next }) }); setDocuments(prev => prev.map(item => item.id === document.id ? { ...item, title: next } : item)); } catch (e) { setError(e instanceof Error ? e.message : 'Could not rename document.'); } finally { setBusy(false); } })(); setMenu(null); }} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><Pencil size={13}/> Rename</button>
-              <button type="button" onClick={() => { setDialog({ kind:'document-share', id:document.id }); setDialogValue(''); setSharedUser([]); setMenu(null); }} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><Share2 size={13}/> Share</button>
               <button type="button" onClick={() => { setDeleteDialog({ kind:'document', id:document.id, name:document.title }); setMenu(null); }} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs text-red-300 hover:bg-secondary"><Trash2 size={13}/> Delete</button>
             </div>}
           </div>
@@ -2059,7 +1974,6 @@ export default function FilesPage() {
                   <button type="button" onClick={() => openMoveDialog({kind:'file',id:file.id,name:file.name,currentFolderId:file.folder_id})} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><Move size={13}/> Move</button>
                   <button type="button" onClick={() => { void download(file); setMenu(null); }} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><Download size={13}/> Download</button>
                   <button type="button" onClick={() => { setEditingItem({kind:'file',id:file.id}); setEditingValue(file.name); setMenu(null); }} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><Pencil size={13}/> Rename</button>
-                  <button type="button" onClick={() => { setDialog({ kind:'share', fileId:file.id }); setDialogValue(''); setMenu(null); }} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><Share2 size={13}/> Share</button>
                   <button type="button" onClick={() => { setMenu(null); setDeleteDialog({ kind: 'file', id: file.id, name: file.name }); }} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs text-red-300 hover:bg-secondary"><Trash2 size={13}/> Delete</button>
                 </div>
               )}
@@ -2087,7 +2001,7 @@ export default function FilesPage() {
       </div>
 
       <div className="mt-5 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-        {[['Total Files', mine.length], ['Study Kits', studyKits.length], ['Storage Used', formatBytes(totalBytes)], ['Shared with Me', sharedFiles.length]].map(([label,value]) => <div key={String(label)} className="rounded-lg border border-border bg-card px-3.5 py-3"><p className="text-[10px] font-medium uppercase tracking-[.12em] text-muted-foreground">{label}</p><p className="mt-1.5 text-base font-semibold leading-tight tracking-tight tabular-nums">{value}</p></div>)}
+        {[['Total Files', mine.length], ['Study Kits', studyKits.length], ['Storage Used', formatBytes(totalBytes)], ['Shared with Me', sharedDocuments.length]].map(([label,value]) => <div key={String(label)} className="rounded-lg border border-border bg-card px-3.5 py-3"><p className="text-[10px] font-medium uppercase tracking-[.12em] text-muted-foreground">{label}</p><p className="mt-1.5 text-base font-semibold leading-tight tracking-tight tabular-nums">{value}</p></div>)}
       </div>
 
       <div className="mt-8 grid gap-8 xl:grid-cols-[280px_1fr]">
@@ -2126,8 +2040,8 @@ export default function FilesPage() {
             <div className="mt-10"><h2 className="font-serif text-2xl">Quick access</h2>{quick.length ? <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{quick.map(f=><button key={f.id} onClick={()=>{setSection('mine');setSelected(f.id)}} className="flex items-center gap-3 rounded-xl border border-border bg-card p-4 text-left hover:border-primary/40"><Folder size={20} className="text-primary"/><span className="truncate text-sm font-medium">{f.name}</span></button>)}</div> : <p className="mt-3 text-xs text-muted-foreground">Pin folders from their menu to keep them here.</p>}</div>
           </div> : <div>
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center"><div className="relative flex-1"><Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={15}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search files by name" className="h-10 w-full rounded-lg border border-input bg-background pl-9 pr-3 text-xs outline-none"/></div><div className="flex rounded-lg border border-border p-1"><button onClick={()=>setView('grid')} className={`rounded-md p-1.5 ${view==='grid'?'bg-secondary':''}`}><Grid2X2 size={15}/></button><button onClick={()=>setView('list')} className={`rounded-md p-1.5 ${view==='list'?'bg-secondary':''}`}><List size={15}/></button></div></div>
-            <div className="mt-5 flex items-center justify-between"><h2 className="font-serif text-2xl">{section==='shared'?'Shared with Me':(folders.find(f=>f.id===selected)?.name || 'My Files')}</h2><span className="text-xs text-muted-foreground">{currentFolders.length + currentFiles.length + currentDocuments.length + currentWhiteboards.length + (selected === studyKitsFolder?.id ? studyKits.filter(kit => !kit.folder_id || kit.folder_id === studyKitsFolder.id).length : studyKits.filter(kit => kit.folder_id === selected).length)} items</span></div>
-            {(selected === studyKitsFolder?.id ? studyKits.filter(kit => !kit.folder_id || kit.folder_id === studyKitsFolder.id) : studyKits.filter(kit => kit.folder_id === selected)).length || currentFolders.length || currentFiles.length || currentDocuments.length || currentWhiteboards.length ? <div className={view==='grid'?'mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4':'mt-4 space-y-2'}>{currentFolders.map(folderCard)}{currentWhiteboards.map(whiteboardCard)}{currentDocuments.map(documentCard)}{currentFiles.map(fileCard)}{studyKits.filter(kit => selected === studyKitsFolder?.id ? (!kit.folder_id || kit.folder_id === studyKitsFolder.id) : kit.folder_id === selected).filter(kit => !search || kit.title.toLowerCase().includes(search.toLowerCase())).map(kitCard)}</div> : <div className="mt-4 rounded-xl border border-dashed border-border p-10 text-center text-sm text-muted-foreground">This folder is empty.</div>}
+            <div className="mt-5 flex items-center justify-between"><h2 className="font-serif text-2xl">{section==='shared'?'Shared with Me':(folders.find(f=>f.id===selected)?.name || 'My Files')}</h2><span className="text-xs text-muted-foreground">{currentFolders.length + currentFiles.length + currentDocuments.length + currentWhiteboards.length + (section === 'mine' ? (selected === studyKitsFolder?.id ? studyKits.filter(kit => !kit.folder_id || kit.folder_id === studyKitsFolder.id).length : studyKits.filter(kit => kit.folder_id === selected).length) : 0)} items</span></div>
+            {(selected === studyKitsFolder?.id ? studyKits.filter(kit => !kit.folder_id || kit.folder_id === studyKitsFolder.id) : studyKits.filter(kit => kit.folder_id === selected)).length || currentFolders.length || currentFiles.length || currentDocuments.length || currentWhiteboards.length ? <div className={view==='grid'?'mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4':'mt-4 space-y-2'}>{currentFolders.map(folderCard)}{currentWhiteboards.map(whiteboardCard)}{currentDocuments.map(documentCard)}{currentFiles.map(fileCard)}{section === 'mine' && studyKits.filter(kit => selected === studyKitsFolder?.id ? (!kit.folder_id || kit.folder_id === studyKitsFolder.id) : kit.folder_id === selected).filter(kit => !search || kit.title.toLowerCase().includes(search.toLowerCase())).map(kitCard)}</div> : <div className="mt-4 rounded-xl border border-dashed border-border p-10 text-center text-sm text-muted-foreground">This folder is empty.</div>}
           </div>}
         </div>
       </div>
@@ -2148,8 +2062,9 @@ export default function FilesPage() {
 
       {dialog?.kind === 'move' && moveItem && <div className="fixed inset-0 z-[110] flex items-center justify-center bg-background/70 p-5"><div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-2xl"><div className="flex items-center justify-between"><h2 className="font-serif text-2xl">Move {moveItem.kind}</h2><button type="button" onClick={() => { setDialog(null); setMoveItem(null); }} aria-label="Close move dialog"><X size={17}/></button></div><p className="mt-3 text-sm text-muted-foreground">Choose a destination for <span className="font-medium text-foreground">{moveItem.name}</span>.</p><select value={moveTargetId} onChange={e=>setMoveTargetId(e.target.value)} className="mt-5 h-11 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none" disabled={busy}>{root && <option value={root.id}>My Files (root)</option>}{folders.filter(folder=>folder.owner_id===me?.id && folder.id!==root?.id && folder.id!==moveItem.id && !(moveItem.kind==='folder' && folderDescendantIds(moveItem.id).has(folder.id))).map(folder=><option key={folder.id} value={folder.id}>{folder.name}</option>)}</select><button type="button" disabled={busy||!moveTargetId||moveTargetId===moveItem.currentFolderId} onClick={()=>void moveSelectedItem()} className="mt-4 w-full rounded-lg bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground disabled:opacity-50">{busy?'Moving…':'Move here'}</button></div></div>}
       {dialog && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-background/70 p-5"><div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-2xl">
-        <div className="flex items-center justify-between"><h2 className="font-serif text-2xl">{dialog.kind==='folder'?'New Folder':dialog.kind==='rename'?'Rename Folder':'Share with Flexus user'}</h2><button onClick={()=>setDialog(null)}><X size={17}/></button></div>
-        {dialog.kind==='share' || dialog.kind==='document-share' || dialog.kind==='whiteboard-share' ? <><input autoFocus value={dialogValue} onChange={e=>void searchUsers(e.target.value)} placeholder="Search by name or email" className="mt-5 h-11 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none"/><div className="mt-3 space-y-1">{sharedUser.map(u=><button key={u.id} onClick={()=>void (dialog.kind==='document-share' ? shareDocument(u) : dialog.kind==='whiteboard-share' ? shareWhiteboard(u) : share(u))} className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left hover:bg-secondary"><span><span className="block text-sm">{u.display_name}</span><span className="block text-[10px] text-muted-foreground">{u.email}</span></span><Share2 size={14}/></button>)}</div></> : <><input autoFocus value={dialogValue} onChange={e=>setDialogValue(e.target.value)} onKeyDown={e=>{if(e.key==='Enter') void (dialog.kind==='folder'?createFolder():renameFolder())}} placeholder="Folder name" className="mt-5 h-11 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none"/><button disabled={busy||!dialogValue.trim()} onClick={()=>void (dialog.kind==='folder'?createFolder():renameFolder())} className="mt-4 w-full rounded-lg bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground disabled:opacity-50">{dialog.kind==='folder'?'Create folder':'Save changes'}</button></>}
+        <div className="flex items-center justify-between"><h2 className="font-serif text-2xl">{dialog.kind==='folder'?'New Folder':'Rename Folder'}</h2><button onClick={()=>setDialog(null)} aria-label="Close"><X size={17}/></button></div>
+        <input autoFocus value={dialogValue} onChange={e=>setDialogValue(e.target.value)} onKeyDown={e=>{if(e.key==='Enter') void (dialog.kind==='folder'?createFolder():renameFolder())}} placeholder="Folder name" className="mt-5 h-11 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none"/>
+        <button disabled={busy||!dialogValue.trim()} onClick={()=>void (dialog.kind==='folder'?createFolder():renameFolder())} className="mt-4 w-full rounded-lg bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground disabled:opacity-50">{dialog.kind==='folder'?'Create folder':'Save changes'}</button>
       </div></div>}
     </div>
   </section>;
