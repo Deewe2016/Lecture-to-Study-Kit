@@ -10,8 +10,8 @@ import { TextStyle } from '@tiptap/extension-text-style';
 import { Highlight } from '@tiptap/extension-highlight';
 import FontFamily from '@tiptap/extension-font-family';
 import { Extension, Node as TiptapNode, mergeAttributes } from '@tiptap/core';
-import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Highlighter, Image as ImageIcon, Link as LinkIcon, List, ListIndentDecrease, ListIndentIncrease, ListOrdered, Redo, Strikethrough, Underline as UnderlineIcon, Undo } from 'lucide-react';
-import { getAccessToken } from '@/lib/auth';
+import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Highlighter, Image as ImageIcon, Link as LinkIcon, List, ListIndentDecrease, ListIndentIncrease, ListOrdered, Redo, Strikethrough, Underline as UnderlineIcon, Undo, Share2, MessageSquare, X } from 'lucide-react';
+import { getAccessToken, getStoredUser } from '@/lib/auth';
 import SelectionAIToolbar from '@/components/selection-ai-toolbar';
 
 type DocumentRow = {
@@ -21,6 +21,28 @@ type DocumentRow = {
   updated_at: string;
   created_at: string;
 };
+
+type SharePerson = { user_id: string; display_name: string; email: string; role: 'owner' | 'viewer' | 'commenter' | 'editor'; is_owner: boolean };
+type CommentRow = { id: string; document_id: string; author_id: string; author_name: string; body: string; anchor: { text?: string; from?: number; to?: number } | null; resolved: boolean; created_at: string };
+type SelectedQuote = { text: string; from: number; to: number };
+
+async function documentApi<T>(path: string, method = 'GET', body?: unknown, prefer?: string): Promise<T> {
+  const token = getAccessToken();
+  if (!token || !supabaseUrl || !anonKey) throw new Error('Document access is not configured.');
+  const response = await fetch(supabaseUrl + path, {
+    method,
+    headers: { apikey: anonKey, Authorization: 'Bearer ' + token,
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      ...(prefer ? { Prefer: prefer } : {}) },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  if (!response.ok) {
+    const detail = await response.json().catch(() => null) as { message?: string } | null;
+    throw new Error(detail?.message || 'The request could not be completed.');
+  }
+  if (response.status === 204) return undefined as T;
+  return response.json() as Promise<T>;
+}
 
 const FONT_FAMILIES = ['Arial', 'Times New Roman', 'Courier New', 'Georgia', 'Verdana'];
 const FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 48, 64, 72, 96];
@@ -231,6 +253,21 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
   const [error, setError] = useState('');
   const [wordCountOpen, setWordCountOpen] = useState(false);
   const [wordCount, setWordCount] = useState({ pages: 1, words: 0, characters: 0, charactersNoSpaces: 0 });
+  const [role, setRole] = useState<'owner' | 'viewer' | 'commenter' | 'editor'>('owner');
+  const [permissionsLoaded, setPermissionsLoaded] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareEmail, setShareEmail] = useState('');
+  const [shareError, setShareError] = useState('');
+  const [shareBusy, setShareBusy] = useState(false);
+  const [people, setPeople] = useState<SharePerson[]>([]);
+  const [comments, setComments] = useState<CommentRow[]>([]);
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [commentBody, setCommentBody] = useState('');
+  const [selectedQuote, setSelectedQuote] = useState<SelectedQuote | null>(null);
+  const [commentError, setCommentError] = useState('');
+  const currentUser = getStoredUser();
+  const canEdit = role === 'owner' || role === 'editor';
+  const canComment = role === 'owner' || role === 'editor' || role === 'commenter';
   const readyRef = useRef(false);
 
   const editor = useEditor({
@@ -256,6 +293,7 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
       Indent,
     ],
     content: '<p></p>',
+    editable: false,
     onUpdate: () => setStatus('Unsaved changes'),
   });
 
@@ -316,24 +354,32 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
 
   useEffect(() => {
     let cancelled = false;
-    void fetchDocument(id)
-      .then((loaded) => {
+    const load = async () => {
+      try {
+        const loaded = await fetchDocument(id);
+        const access = await documentApi<SharePerson[]>('/rest/v1/rpc/get_document_share_details', 'POST', { p_document_id: id });
         if (cancelled) return;
+        setPeople(access || []);
+        const isOwner = loaded.owner_id === currentUser?.id;
+        const myAccess = access.find(person => person.user_id === currentUser?.id);
+        setRole(isOwner ? 'owner' : (myAccess?.role || 'viewer'));
+        setPermissionsLoaded(true);
         setDocument(loaded);
         titleRef.current = loaded.title || 'Untitled Document';
         setTitle(titleRef.current);
         setStatus('Saved');
         readyRef.current = true;
-      })
-      .catch((loadError) => {
+        const loadedComments = await documentApi<CommentRow[]>('/rest/v1/rpc/get_document_comments', 'POST', { p_document_id: id });
+        if (!cancelled) setComments(loadedComments || []);
+      } catch (loadError) {
         if (cancelled) return;
         setError(loadError instanceof Error ? loadError.message : 'Could not load document.');
         setStatus('Error');
-      });
-    return () => {
-      cancelled = true;
+      }
     };
-  }, [id]);
+    void load();
+    return () => { cancelled = true; };
+  }, [id, currentUser?.id]);
 
   useEffect(() => {
     if (!editor || !document || !readyRef.current) return;
@@ -341,7 +387,7 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
   }, [editor, document]);
 
   const save = async () => {
-    if (!editor || !document) return;
+    if (!editor || !document || !canEdit || !permissionsLoaded) return;
     setStatus('Saving...');
     try {
       await saveDocument(document.id, titleRef.current, editor.getJSON());
@@ -356,7 +402,88 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
     if (!editor || !document) return;
     const timer = window.setInterval(() => void save(), 30000);
     return () => window.clearInterval(timer);
-  }, [editor, document]);
+  }, [editor, document, canEdit, permissionsLoaded]);
+
+  useEffect(() => {
+    if (!editor || !permissionsLoaded) return;
+    editor.setEditable(canEdit);
+  }, [editor, permissionsLoaded, canEdit]);
+
+
+  const refreshPeople = async () => {
+    const access = await documentApi<SharePerson[]>('/rest/v1/rpc/get_document_share_details', 'POST', { p_document_id: id });
+    setPeople(access || []);
+    const myAccess = access.find(person => person.user_id === currentUser?.id);
+    setRole(document?.owner_id === currentUser?.id ? 'owner' : (myAccess?.role || 'viewer'));
+  };
+
+  const addPerson = async () => {
+    const email = shareEmail.trim();
+    if (!email || !currentUser?.id || role !== 'owner') return;
+    setShareBusy(true); setShareError('');
+    try {
+      const matches = await documentApi<Array<{ id: string; display_name: string }>>('/rest/v1/rpc/lookup_flexus_user_by_email', 'POST', { p_email: email });
+      if (!matches?.length) { setShareError('No Flexus account found for that email'); return; }
+      if (matches[0].id === currentUser.id) { setShareError('You are already the owner of this document'); return; }
+      await documentApi('/rest/v1/document_shares?select=*', 'POST', {
+        document_id: id, owner_id: currentUser.id, shared_with_user_id: matches[0].id, role: 'viewer',
+      }, 'return=representation');
+      setShareEmail('');
+      await refreshPeople();
+    } catch (shareFailure) {
+      setShareError(shareFailure instanceof Error && shareFailure.message.includes('duplicate') ? 'This person already has access' : 'Could not update document sharing. Please try again.');
+    } finally { setShareBusy(false); }
+  };
+
+  const removePerson = async (person: SharePerson) => {
+    if (role !== 'owner' || person.is_owner) return;
+    setShareBusy(true); setShareError('');
+    try {
+      await documentApi('/rest/v1/document_shares?document_id=eq.' + encodeURIComponent(id) + '&shared_with_user_id=eq.' + encodeURIComponent(person.user_id), 'DELETE');
+      await refreshPeople();
+    } catch { setShareError('Could not remove this person’s access.'); }
+    finally { setShareBusy(false); }
+  };
+
+  const updatePersonRole = async (person: SharePerson, nextRole: string) => {
+    if (role !== 'owner' || person.is_owner) return;
+    if (nextRole === 'remove') { await removePerson(person); return; }
+    setShareBusy(true); setShareError('');
+    try {
+      await documentApi('/rest/v1/document_shares?document_id=eq.' + encodeURIComponent(id) + '&shared_with_user_id=eq.' + encodeURIComponent(person.user_id), 'PATCH', { role: nextRole });
+      await refreshPeople();
+    } catch { setShareError('Could not change this person’s access.'); }
+    finally { setShareBusy(false); }
+  };
+
+  const captureSelection = () => {
+    if (!editor || !canComment) return;
+    const { from, to, empty } = editor.state.selection;
+    if (empty) return;
+    const text = editor.state.doc.textBetween(from, to, ' ').trim();
+    if (text) { setSelectedQuote({ text, from, to }); setCommentsOpen(true); }
+  };
+
+  const addComment = async () => {
+    if (!currentUser?.id || !commentBody.trim() || !canComment) return;
+    setCommentError('');
+    try {
+      await documentApi('/rest/v1/document_comments?select=*', 'POST', {
+        document_id: id, author_id: currentUser.id, body: commentBody.trim(),
+        anchor: selectedQuote ? { text: selectedQuote.text, from: selectedQuote.from, to: selectedQuote.to } : null,
+      }, 'return=minimal');
+      setCommentBody(''); setSelectedQuote(null);
+      const updated = await documentApi<CommentRow[]>('/rest/v1/rpc/get_document_comments', 'POST', { p_document_id: id });
+      setComments(updated || []);
+    } catch { setCommentError('Could not add your comment. Please try again.'); }
+  };
+
+  const resolveComment = async (comment: CommentRow) => {
+    try {
+      await documentApi('/rest/v1/document_comments?id=eq.' + encodeURIComponent(comment.id), 'PATCH', { resolved: true });
+      setComments(previous => previous.map(item => item.id === comment.id ? { ...item, resolved: true } : item));
+    } catch { setCommentError('Could not resolve this comment.'); }
+  };
 
   const updateWordCount = () => {
     if (!editor) return;
@@ -434,6 +561,7 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
         </button>
         <input
           className="document-editor-title"
+          disabled={!canEdit}
           value={title}
           aria-label="Document title"
           onChange={(event) => {
@@ -446,10 +574,13 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
             if (event.key === 'Enter') event.currentTarget.blur();
           }}
         />
+        {role !== 'owner' && <span className="document-editor-role">{role[0].toUpperCase() + role.slice(1)}</span>}
+        {canComment && <button type="button" className="document-editor-button" onClick={() => { captureSelection(); setCommentsOpen(true); }}><MessageSquare size={14}/> Comments</button>}
+        <button type="button" className="document-editor-button" onClick={() => { setShareError(''); setShareOpen(true); }}><Share2 size={14}/> Share</button>
         <span className="document-editor-status">{status}</span>
       </header>
 
-      <div className="document-editor-toolbar" role="toolbar" aria-label="Text formatting">
+      {canEdit && <div className="document-editor-toolbar" role="toolbar" aria-label="Text formatting">
         <select
           className="document-editor-select"
           aria-label="Font family"
@@ -517,7 +648,7 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
 
         <ToolbarButton label="Undo" onClick={() => editor.chain().focus().undo().run()}><Undo size={17} /></ToolbarButton>
         <ToolbarButton label="Redo" onClick={() => editor.chain().focus().redo().run()}><Redo size={17} /></ToolbarButton>
-      </div>
+      </div>}
 
       <section className="document-editor-workspace">
         <div className="document-editor-pages">
@@ -527,11 +658,30 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
             </div>
           ))}
           <div className="document-editor-layer">
-            <EditorContent editor={editor} />
+            <div onMouseUp={captureSelection} onKeyUp={captureSelection}><EditorContent editor={editor} /></div>
           </div>
         </div>
       </section>
 
+
+      {shareOpen && (
+        <div className="document-share-overlay" role="dialog" aria-modal="true" aria-labelledby="document-share-title">
+          <div className="document-share-dialog">
+            <div className="flex items-center justify-between gap-3"><h2 id="document-share-title" className="font-serif text-xl">Share {title || 'Untitled Document'}</h2><button type="button" className="document-editor-icon-button" onClick={() => setShareOpen(false)} aria-label="Close sharing dialog"><X size={17}/></button></div>
+            {role === 'owner' && <div className="mt-5 flex gap-2"><input type="email" value={shareEmail} onChange={event => setShareEmail(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') void addPerson(); }} placeholder="Add people by email" className="min-w-0 flex-1 rounded-lg border border-input bg-background px-3 py-2.5 text-sm outline-none focus:border-primary"/><button type="button" disabled={shareBusy || !shareEmail.trim()} onClick={() => void addPerson()} className="document-editor-button disabled:opacity-50">{shareBusy ? 'Adding…' : 'Add'}</button></div>}
+            {shareError && <p className="mt-2 text-xs text-red-400" role="alert">{shareError}</p>}
+            <h3 className="mt-6 text-xs font-semibold uppercase tracking-wide text-muted-foreground">People with access</h3>
+            <div className="mt-3 space-y-3">{people.map(person => <div key={person.user_id} className="flex items-center gap-3 border-b border-border pb-3 last:border-0"><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{person.display_name}{person.is_owner ? ' (you)' : ''}</p><p className="truncate text-xs text-muted-foreground">{person.email}</p></div>{role === 'owner' && !person.is_owner ? <select aria-label={'Role for ' + person.display_name} value={person.role} disabled={shareBusy} onChange={event => void updatePersonRole(person, event.target.value)} className="rounded-md border border-input bg-background px-2 py-1.5 text-xs"><option value="viewer">Viewer</option><option value="commenter">Commenter</option><option value="editor">Editor</option><option value="remove">Remove access</option></select> : <span className="text-xs text-muted-foreground">{person.is_owner ? 'Owner' : person.role[0].toUpperCase() + person.role.slice(1)}</span>}</div>)}{people.length === 0 && <p className="text-sm text-muted-foreground">Only you have access to this document.</p>}</div>
+            <div className="mt-5 flex justify-end"><button type="button" className="document-editor-button" onClick={() => setShareOpen(false)}>Done</button></div>
+          </div>
+        </div>
+      )}
+      {commentsOpen && <aside className="document-comments-panel" aria-label="Document comments">
+        <div className="flex items-center justify-between border-b border-border pb-3"><h2 className="font-semibold">Comments</h2><button type="button" className="document-editor-icon-button" onClick={() => setCommentsOpen(false)} aria-label="Close comments"><X size={17}/></button></div>
+        {selectedQuote && <div className="mt-3 rounded-lg border border-border bg-secondary/50 p-3 text-xs text-muted-foreground">“{selectedQuote.text}”</div>}
+        <div className="mt-4 flex-1 space-y-3 overflow-y-auto">{comments.filter(comment => !comment.resolved).map(comment => <article key={comment.id} className="rounded-lg border border-border bg-card p-3"><div className="flex items-start justify-between gap-2"><div><p className="text-xs font-semibold">{comment.author_name}</p><p className="mt-0.5 text-[10px] text-muted-foreground">{new Date(comment.created_at).toLocaleString()}</p></div>{canComment && <button type="button" className="text-[10px] text-muted-foreground hover:text-foreground" onClick={() => void resolveComment(comment)}>Resolve</button>}</div>{comment.anchor?.text && <p className="mt-2 border-l-2 border-primary/50 pl-2 text-[11px] text-muted-foreground">{comment.anchor.text}</p>}<p className="mt-2 whitespace-pre-wrap text-sm">{comment.body}</p></article>)}{comments.filter(comment => !comment.resolved).length === 0 && <p className="py-8 text-center text-xs text-muted-foreground">No open comments.</p>}</div>
+        {canComment && <div className="mt-4 border-t border-border pt-3"><textarea value={commentBody} onChange={event => setCommentBody(event.target.value)} rows={3} placeholder="Add a comment…" className="w-full resize-y rounded-lg border border-input bg-background p-3 text-sm outline-none focus:border-primary"/>{commentError && <p className="mt-2 text-xs text-red-400">{commentError}</p>}<button type="button" disabled={!commentBody.trim()} onClick={() => void addComment()} className="mt-2 w-full rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50">Comment</button></div>}
+      </aside>}
       {wordCountOpen && (
         <div className="document-word-count-overlay" role="dialog" aria-modal="true" aria-labelledby="document-word-count-title">
           <div className="document-word-count-modal">
