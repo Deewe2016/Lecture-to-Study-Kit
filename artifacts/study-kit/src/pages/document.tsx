@@ -575,7 +575,7 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
           }}
         />
         {role !== 'owner' && <span className="document-editor-role">{role[0].toUpperCase() + role.slice(1)}</span>}
-        {canComment && <button type="button" className="document-editor-button" onClick={() => { captureSelection(); setCommentsOpen(true); }}><MessageSquare size={14}/> Comments</button>}
+        <button type="button" className="document-editor-button" onClick={() => { if (canComment) captureSelection(); setCommentsOpen(true); }}><MessageSquare size={14}/> Comments</button>
         <button type="button" className="document-editor-button" onClick={() => { setShareError(''); setShareOpen(true); }}><Share2 size={14}/> Share</button>
         <span className="document-editor-status">{status}</span>
       </header>
