@@ -53,6 +53,7 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
+import NotificationBell from '@/components/notification-bell';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
@@ -905,6 +906,7 @@ function Shell({
           </div>
 
           <div className="ml-auto flex items-center gap-4">
+            <NotificationBell />
             <div className="hidden items-center gap-2 text-xs text-muted-foreground sm:flex">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
               Saved locally
