@@ -60,8 +60,7 @@ type RecurrenceRule = {
   overrides?: Record<string, Partial<CalendarEvent>>;
 };
 
-type UserRow = { id: string; email: string; display_name: string };
-type InviteRow = { id: string; event_id: string; user_id: string };
+type UserRow = { id: string; email?: string; display_name: string };
 type AttachmentRow = {
   id: string;
   event_id: string;
@@ -684,6 +683,8 @@ function EventEditor({
   const [users, setUsers] = useState<UserRow[]>([]);
   const [invites, setInvites] = useState<UserRow[]>([]);
   const [inviteSearch, setInviteSearch] = useState('');
+  const [inviteLookupError, setInviteLookupError] = useState('');
+  const [inviteLookupBusy, setInviteLookupBusy] = useState(false);
   const [kits, setKits] = useState<StudyKitRow[]>([]);
   const [files, setFiles] = useState<FileRow[]>([]);
   const [attachments, setAttachments] = useState<AttachmentRow[]>([]);
@@ -707,36 +708,59 @@ function EventEditor({
 
   useEffect(() => {
     void Promise.all([
-      api<UserRow[]>('/rest/v1/users?select=id,email,display_name&order=display_name.asc&limit=100'),
       api<StudyKitRow[]>('/rest/v1/study_kits?select=id,title,owner_id&order=updated_at.desc&limit=100'),
       api<FileRow[]>('/rest/v1/files?select=id,name,type,owner_id&owner_id=eq.' + me?.id + '&order=created_at.desc&limit=100'),
       initialEvent
-        ? api<InviteRow[]>('/rest/v1/calendar_event_invites?select=id,event_id,user_id&event_id=eq.' + initialEvent.id)
-        : Promise.resolve([] as InviteRow[]),
+        ? api<UserRow[]>('/rest/v1/rpc/get_calendar_event_invitees', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ p_event_id: initialEvent.id }) })
+        : Promise.resolve([] as UserRow[]),
       initialEvent
         ? api<AttachmentRow[]>('/rest/v1/calendar_event_attachments?select=id,event_id,attachment_type,study_kit_id,file_id,name&event_id=eq.' + initialEvent.id)
         : Promise.resolve([] as AttachmentRow[]),
-    ]).then(([userRows, kitRows, fileRows, inviteRows, attachmentRows]) => {
-      setUsers(userRows.filter((user) => user.id !== me?.id));
+    ]).then(([kitRows, fileRows, inviteeRows, attachmentRows]) => {
       setKits(kitRows);
       setFiles(fileRows);
+      setInvites(inviteeRows);
       setAttachments(attachmentRows);
-      if (inviteRows.length) {
-        const ids = new Set(inviteRows.map((row) => row.user_id));
-        setInvites(userRows.filter((user) => ids.has(user.id)));
-      }
     }).catch((e) => setError(e instanceof Error ? e.message : 'Could not load event options.'));
   }, [initialEvent?.id, me?.id]);
 
-  const filteredUsers = useMemo(() => {
-    const query = inviteSearch.trim().toLowerCase();
-    if (!query) return users.filter((user) => !invites.some((item) => item.id === user.id)).slice(0, 8);
-    return users.filter((user) => !invites.some((item) => item.id === user.id) && `${user.display_name} ${user.email}`.toLowerCase().includes(query)).slice(0, 8);
-  }, [users, invites, inviteSearch]);
+  const filteredUsers = useMemo(
+    () => users.filter((user) => !invites.some((item) => item.id === user.id)),
+    [users, invites],
+  );
+
+  const lookupInviteByEmail = async () => {
+    const email = inviteSearch.trim();
+    if (!email) return;
+    setInviteLookupBusy(true);
+    setInviteLookupError('');
+    setUsers([]);
+    try {
+      const matches = await api<Array<{ id: string; display_name: string }>>(
+        '/rest/v1/rpc/lookup_flexus_user_by_email',
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ p_email: email }) },
+      );
+      if (!matches.length) {
+        setInviteLookupError('No Flexus account found for that email');
+        return;
+      }
+      if (matches[0].id === me?.id || invites.some((person) => person.id === matches[0].id)) {
+        setInviteLookupError('That person is already included.');
+        return;
+      }
+      setUsers([{ ...matches[0], email }]);
+    } catch {
+      setInviteLookupError('Could not look up that email. Please try again.');
+    } finally {
+      setInviteLookupBusy(false);
+    }
+  };
 
   const addInvite = (user: UserRow) => {
     setInvites((current) => [...current, user]);
+    setUsers([]);
     setInviteSearch('');
+    setInviteLookupError('');
   };
 
   const addAttachment = (item: StudyKitRow | FileRow) => {
@@ -1354,15 +1378,19 @@ function EventEditor({
 
               <section>
                 <div className="mb-3 flex items-center gap-2 text-xs font-semibold"><Users size={15} /> Invite Flexus users</div>
-                <div className="relative">
-                  <Search size={15} className="absolute left-3 top-3 text-muted-foreground" />
-                  <input value={inviteSearch} onChange={(e) => setInviteSearch(e.target.value)} placeholder="Search by name or email" className="h-10 w-full rounded-lg border border-input bg-card pl-9 pr-3 text-xs" />
+                <div className="flex gap-2">
+                  <div className="relative min-w-0 flex-1">
+                    <Search size={15} className="absolute left-3 top-3 text-muted-foreground" />
+                    <input type="email" value={inviteSearch} onChange={(e) => setInviteSearch(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void lookupInviteByEmail(); }} placeholder="Enter a full email address" className="h-10 w-full rounded-lg border border-input bg-card pl-9 pr-3 text-xs" />
+                  </div>
+                  <button type="button" onClick={() => void lookupInviteByEmail()} disabled={inviteLookupBusy || !inviteSearch.trim()} className="rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground disabled:opacity-50">{inviteLookupBusy ? 'Checking…' : 'Add'}</button>
                 </div>
+                {inviteLookupError && <p className="mt-2 text-xs text-red-400">{inviteLookupError}</p>}
                 {filteredUsers.length > 0 && (
                   <div className="mt-2 rounded-lg border border-border bg-card p-1">
                     {filteredUsers.map((user) => (
                       <button key={user.id} onClick={() => addInvite(user)} className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-left hover:bg-secondary">
-                        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary/10 text-[10px] font-semibold text-primary">{(user.display_name || user.email).slice(0, 1).toUpperCase()}</span>
+                        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-primary/10 text-[10px] font-semibold text-primary">{(user.display_name || user.email || '?').slice(0, 1).toUpperCase()}</span>
                         <span className="min-w-0 flex-1"><span className="block truncate text-xs font-medium">{user.display_name}</span><span className="block truncate text-[10px] text-muted-foreground">{user.email}</span></span>
                       </button>
                     ))}
