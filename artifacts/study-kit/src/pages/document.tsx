@@ -18,6 +18,8 @@ type DocumentRow = {
   id: string;
   title: string;
   content: unknown;
+  owner_id: string;
+  folder_id: string | null;
   updated_at: string;
   created_at: string;
 };
