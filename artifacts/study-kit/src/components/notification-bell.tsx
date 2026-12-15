@@ -32,15 +32,6 @@ export default function NotificationBell() {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const load = async () => {
-    if (!token || !user?.id || !supabaseUrl || !anonKey) return;
-    const response = await fetch(
-      supabaseUrl + '/rest/v1/notifications?select=id,type,title,body,document_id,from_user_id,read,created_at&order=created_at.desc&limit=30',
-      { headers: { apikey: anonKey, Authorization: 'Bearer ' + token } },
-    );
-    if (response.ok) setItems(await response.json() as NotificationRow[]);
-  };
-
   useEffect(() => {
     const refreshToken = () => setToken(getAccessToken());
     window.addEventListener('flexus-auth-state-change', refreshToken);
