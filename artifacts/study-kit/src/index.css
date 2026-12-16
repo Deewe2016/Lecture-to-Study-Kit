@@ -137,6 +137,36 @@
   padding: 7px 12px;
   font-size: 13px;
 }
+.document-editor-header-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 12px;
+  white-space: nowrap;
+  line-height: 1;
+}
+.document-editor-header-action svg {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+}
+.document-editor-comments-button {
+  background: var(--bg-card);
+  border-color: var(--border);
+  color: var(--text-primary);
+}
+.document-editor-share-button {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.document-editor-share-button:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
 
 .document-editor-title {
   flex: 1;
@@ -512,6 +542,7 @@ img, video, canvas, svg { max-width: 100%; }
 
   .document-editor-header { min-height: 56px; padding: 8px 10px; gap: 8px; }
   .document-editor-header .document-editor-button { min-height: 44px; padding: 8px 10px; white-space: nowrap; }
+  .document-editor-header .document-editor-header-action { height: 40px; min-height: 40px; padding: 0 10px; }
   .document-editor-title { height: 40px; font-size: 16px; }
   .document-editor-status { display: none; }
   .document-editor-toolbar { min-height: 52px; padding: 6px 8px; gap: 5px; overflow: hidden; }
@@ -897,6 +928,10 @@ img, video, canvas, svg { max-width: 100%; }
   padding: 1.25rem;
   background: rgb(0 0 0 / 48%);
 }
+/* Establish readable palette defaults at the modal boundary instead of inheriting page text colors. */
+[role="dialog"] {
+  color: var(--text-primary);
+}
 .document-share-dialog {
   width: min(100%, 34rem);
   max-height: min(82vh, 44rem);
@@ -904,8 +939,25 @@ img, video, canvas, svg { max-width: 100%; }
   border: 1px solid var(--border);
   border-radius: 1rem;
   background: var(--bg-card);
+  color: var(--text-primary);
   padding: 1.5rem;
   box-shadow: 0 24px 70px rgb(0 0 0 / 28%);
+}
+.document-share-dialog .text-muted-foreground {
+  color: var(--text-secondary);
+}
+.document-share-dialog .document-share-add-button {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.document-share-dialog .document-share-add-button:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+.document-share-dialog .document-share-add-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 .document-comments-panel {
   position: fixed;
