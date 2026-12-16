@@ -28,6 +28,22 @@ type SharePerson = { user_id: string; display_name: string; email: string; role:
 type CommentRow = { id: string; document_id: string; author_id: string; author_name: string; body: string; anchor: { text?: string; from?: number; to?: number } | null; resolved: boolean; created_at: string };
 type SelectedQuote = { text: string; from: number; to: number };
 
+type SupabaseApiErrorPayload = { message?: string; code?: string; details?: string | null; hint?: string | null };
+
+class SupabaseApiError extends Error {
+  code: string;
+  details: string;
+  hint: string;
+
+  constructor(payload: SupabaseApiErrorPayload) {
+    super(payload.message || 'The request could not be completed.');
+    this.name = 'SupabaseApiError';
+    this.code = payload.code || '';
+    this.details = payload.details || '';
+    this.hint = payload.hint || '';
+  }
+}
+
 async function documentApi<T>(path: string, method = 'GET', body?: unknown, prefer?: string): Promise<T> {
   const token = getAccessToken();
   if (!token || !supabaseUrl || !anonKey) throw new Error('Document access is not configured.');
@@ -39,8 +55,8 @@ async function documentApi<T>(path: string, method = 'GET', body?: unknown, pref
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   if (!response.ok) {
-    const detail = await response.json().catch(() => null) as { message?: string } | null;
-    throw new Error(detail?.message || 'The request could not be completed.');
+    const payload = await response.json().catch(() => ({})) as SupabaseApiErrorPayload;
+    throw new SupabaseApiError(payload);
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
@@ -260,6 +276,7 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
   const [shareOpen, setShareOpen] = useState(false);
   const [shareEmail, setShareEmail] = useState('');
   const [shareError, setShareError] = useState('');
+  const [shareErrorDetail, setShareErrorDetail] = useState('');
   const [shareBusy, setShareBusy] = useState(false);
   const [people, setPeople] = useState<SharePerson[]>([]);
   const [comments, setComments] = useState<CommentRow[]>([]);
@@ -422,18 +439,33 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
   const addPerson = async () => {
     const email = shareEmail.trim();
     if (!email || !currentUser?.id || role !== 'owner') return;
-    setShareBusy(true); setShareError('');
+    let shareStage = 'email lookup';
+    setShareBusy(true);
+    setShareError('');
+    setShareErrorDetail('');
     try {
       const matches = await documentApi<Array<{ id: string; display_name: string }>>('/rest/v1/rpc/lookup_flexus_user_by_email', 'POST', { p_email: email });
       if (!matches?.length) { setShareError('No Flexus account found for that email'); return; }
       if (matches[0].id === currentUser.id) { setShareError('You are already the owner of this document'); return; }
+      shareStage = 'insert document share';
       await documentApi('/rest/v1/document_shares?select=*', 'POST', {
         document_id: id, owner_id: currentUser.id, shared_with_user_id: matches[0].id, role: 'viewer',
       }, 'return=representation');
       setShareEmail('');
+      shareStage = 'refresh shared people';
       await refreshPeople();
     } catch (shareFailure) {
-      setShareError(shareFailure instanceof Error && shareFailure.message.includes('duplicate') ? 'This person already has access' : 'Could not update document sharing. Please try again.');
+      const supabaseError = shareFailure instanceof SupabaseApiError ? shareFailure : null;
+      const diagnostic = {
+        stage: shareStage,
+        message: shareFailure instanceof Error ? shareFailure.message : String(shareFailure),
+        code: supabaseError?.code || '',
+        details: supabaseError?.details || '',
+        hint: supabaseError?.hint || '',
+      };
+      console.error('[Flexus] Document sharing failed', diagnostic);
+      setShareError('Could not update document sharing. Please try again.');
+      setShareErrorDetail([diagnostic.code, diagnostic.message].filter(Boolean).join(': '));
     } finally { setShareBusy(false); }
   };
 
@@ -671,7 +703,7 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
           <div className="document-share-dialog">
             <div className="flex items-center justify-between gap-3"><h2 id="document-share-title" className="font-serif text-xl">Share {title || 'Untitled Document'}</h2><button type="button" className="document-editor-icon-button" onClick={() => setShareOpen(false)} aria-label="Close sharing dialog"><X size={17}/></button></div>
             {role === 'owner' && <div className="mt-5 flex gap-2"><input type="email" value={shareEmail} onChange={event => setShareEmail(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') void addPerson(); }} placeholder="Add people by email" className="min-w-0 flex-1 rounded-lg border border-input bg-background px-3 py-2.5 text-sm outline-none focus:border-primary"/><button type="button" disabled={shareBusy || !shareEmail.trim()} onClick={() => void addPerson()} className="document-editor-button disabled:opacity-50">{shareBusy ? 'Adding…' : 'Add'}</button></div>}
-            {shareError && <p className="mt-2 text-xs text-red-400" role="alert">{shareError}</p>}
+            {shareError && <div className="mt-2" role="alert"><p className="text-xs text-red-400">{shareError}</p>{shareErrorDetail && <p className="mt-1 text-xs text-muted-foreground">{shareErrorDetail}</p>}</div>}
             <h3 className="mt-6 text-xs font-semibold uppercase tracking-wide text-muted-foreground">People with access</h3>
             <div className="mt-3 space-y-3">{people.map(person => <div key={person.user_id} className="flex items-center gap-3 border-b border-border pb-3 last:border-0"><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{person.display_name}{person.is_owner ? ' (you)' : ''}</p><p className="truncate text-xs text-muted-foreground">{person.email}</p></div>{role === 'owner' && !person.is_owner ? <select aria-label={'Role for ' + person.display_name} value={person.role} disabled={shareBusy} onChange={event => void updatePersonRole(person, event.target.value)} className="rounded-md border border-input bg-background px-2 py-1.5 text-xs"><option value="viewer">Viewer</option><option value="commenter">Commenter</option><option value="editor">Editor</option><option value="remove">Remove access</option></select> : <span className="text-xs text-muted-foreground">{person.is_owner ? 'Owner' : person.role[0].toUpperCase() + person.role.slice(1)}</span>}</div>)}{people.length === 0 && <p className="text-sm text-muted-foreground">Only you have access to this document.</p>}</div>
             <div className="mt-5 flex justify-end"><button type="button" className="document-editor-button" onClick={() => setShareOpen(false)}>Done</button></div>
