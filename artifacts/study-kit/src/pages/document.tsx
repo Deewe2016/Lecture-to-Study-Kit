@@ -62,6 +62,40 @@ async function documentApi<T>(path: string, method = 'GET', body?: unknown, pref
   return response.json() as Promise<T>;
 }
 
+type ShareEmailEvent = 'shared' | 'role_changed';
+
+async function sendShareEmail(documentId: string, recipientUserId: string, role: 'viewer' | 'commenter' | 'editor', event: ShareEmailEvent): Promise<boolean> {
+  const token = getAccessToken();
+  if (!token) {
+    console.error('[Flexus] Could not send document share email: no active access token.');
+    return false;
+  }
+  try {
+    const response = await fetch('/api/send-share-email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify({ documentId, recipientUserId, role, event }),
+    });
+    const result = await response.json().catch(() => ({})) as { sent?: boolean };
+    if (!response.ok || result.sent !== true) {
+      console.error('[Flexus] Document share email was not sent.', {
+        status: response.status,
+        documentId,
+        recipientUserId,
+      });
+      return false;
+    }
+    return true;
+  } catch (error) {
+    console.error('[Flexus] Document share email request failed.', {
+      documentId,
+      recipientUserId,
+      message: error instanceof Error ? error.message : String(error),
+    });
+    return false;
+  }
+}
+
 const FONT_FAMILIES = ['Arial', 'Times New Roman', 'Courier New', 'Georgia', 'Verdana'];
 const FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 48, 64, 72, 96];
 const FONT_SIZE_SET = new Set(FONT_SIZES);
@@ -278,6 +312,7 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
   const [shareError, setShareError] = useState('');
   const [shareErrorDetail, setShareErrorDetail] = useState('');
   const [shareBusy, setShareBusy] = useState(false);
+  const [shareEmailStatuses, setShareEmailStatuses] = useState<Record<string, 'sent' | 'failed'>>({});
   const [people, setPeople] = useState<SharePerson[]>([]);
   const [comments, setComments] = useState<CommentRow[]>([]);
   const [commentsOpen, setCommentsOpen] = useState(false);
@@ -454,6 +489,8 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
       setShareEmail('');
       shareStage = 'refresh shared people';
       await refreshPeople();
+      const emailSent = await sendShareEmail(id, matches[0].id, 'viewer', 'shared');
+      setShareEmailStatuses(previous => ({ ...previous, [matches[0].id]: emailSent ? 'sent' : 'failed' }));
     } catch (shareFailure) {
       const supabaseError = shareFailure instanceof SupabaseApiError ? shareFailure : null;
       const diagnostic = {
@@ -486,6 +523,8 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
     try {
       await documentApi('/rest/v1/document_shares?document_id=eq.' + encodeURIComponent(id) + '&shared_with_user_id=eq.' + encodeURIComponent(person.user_id), 'PATCH', { role: nextRole });
       await refreshPeople();
+      const emailSent = await sendShareEmail(id, person.user_id, nextRole as 'viewer' | 'commenter' | 'editor', 'role_changed');
+      setShareEmailStatuses(previous => ({ ...previous, [person.user_id]: emailSent ? 'sent' : 'failed' }));
     } catch { setShareError('Could not change this person’s access.'); }
     finally { setShareBusy(false); }
   };
@@ -705,7 +744,7 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
             {role === 'owner' && <div className="mt-5 flex gap-2"><input type="email" value={shareEmail} onChange={event => setShareEmail(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') void addPerson(); }} placeholder="Add people by email" className="min-w-0 flex-1 rounded-lg border border-input bg-background px-3 py-2.5 text-sm outline-none focus:border-primary"/><button type="button" disabled={shareBusy || !shareEmail.trim()} onClick={() => void addPerson()} className="document-editor-button document-share-add-button">{shareBusy ? 'Adding…' : 'Add'}</button></div>}
             {shareError && <div className="mt-2" role="alert"><p className="text-xs text-red-400">{shareError}</p>{shareErrorDetail && <p className="mt-1 text-xs text-muted-foreground">{shareErrorDetail}</p>}</div>}
             <h3 className="mt-6 text-xs font-semibold uppercase tracking-wide text-muted-foreground">People with access</h3>
-            <div className="mt-3 space-y-3">{people.map(person => <div key={person.user_id} className="flex items-center gap-3 border-b border-border pb-3 last:border-0"><div className="min-w-0 flex-1">{person.display_name?.trim() ? <><p className="truncate text-sm font-medium">{person.display_name}{person.is_owner ? ' (you)' : ''}</p><p className="truncate text-xs text-muted-foreground">{person.email}</p></> : <p className="truncate text-sm font-medium">{person.email}{person.is_owner ? ' (you)' : ''}</p>}</div>{role === 'owner' && !person.is_owner ? <select aria-label={'Role for ' + person.display_name} value={person.role} disabled={shareBusy} onChange={event => void updatePersonRole(person, event.target.value)} className="rounded-md border border-input bg-background px-2 py-1.5 text-xs"><option value="viewer">Viewer</option><option value="commenter">Commenter</option><option value="editor">Editor</option><option value="remove">Remove access</option></select> : <span className="text-xs text-muted-foreground">{person.is_owner ? 'Owner' : person.role[0].toUpperCase() + person.role.slice(1)}</span>}</div>)}{people.length === 0 && <p className="text-sm text-muted-foreground">Only you have access to this document.</p>}</div>
+            <div className="mt-3 space-y-3">{people.map(person => <div key={person.user_id} className="flex items-center gap-3 border-b border-border pb-3 last:border-0"><div className="min-w-0 flex-1">{person.display_name?.trim() ? <><p className="truncate text-sm font-medium">{person.display_name}{person.is_owner ? ' (you)' : ''}</p><p className="truncate text-xs text-muted-foreground">{person.email}</p></> : <p className="truncate text-sm font-medium">{person.email}{person.is_owner ? ' (you)' : ''}</p>}{shareEmailStatuses[person.user_id] && <p className="mt-1 text-xs text-muted-foreground">{shareEmailStatuses[person.user_id] === 'sent' ? 'Email sent' : 'Email could not be sent'}</p>}</div>{role === 'owner' && !person.is_owner ? <select aria-label={'Role for ' + person.display_name} value={person.role} disabled={shareBusy} onChange={event => void updatePersonRole(person, event.target.value)} className="rounded-md border border-input bg-background px-2 py-1.5 text-xs"><option value="viewer">Viewer</option><option value="commenter">Commenter</option><option value="editor">Editor</option><option value="remove">Remove access</option></select> : <span className="text-xs text-muted-foreground">{person.is_owner ? 'Owner' : person.role[0].toUpperCase() + person.role.slice(1)}</span>}</div>)}{people.length === 0 && <p className="text-sm text-muted-foreground">Only you have access to this document.</p>}</div>
             <div className="mt-5 flex justify-end"><button type="button" className="document-editor-button" onClick={() => setShareOpen(false)}>Done</button></div>
           </div>
         </div>
