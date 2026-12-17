@@ -168,7 +168,7 @@ export default async function handler(req, res) {
     const html = [
       '<div style="font-family:Arial,sans-serif;color:#242424;line-height:1.5;max-width:560px;margin:0 auto;padding:24px">',
       '<h2 style="font-size:20px;margin:0 0 16px">Flexus document sharing</h2>',
-      '<p style="margin:0 0 12px">' + safeOwner + (event === "role_changed" ? ' changed your access to' : ' shared') + ' <strong>' + safeDocument + '</strong> with you.</p>',
+      '<p style="margin:0 0 12px">' + (event === "role_changed" ? safeOwner + ' changed your access to <strong>' + safeDocument + '</strong>.' : safeOwner + ' shared <strong>' + safeDocument + '</strong> with you.') + '</p>',
       '<p style="margin:0 0 24px">Your role: <strong>' + safeRole + '</strong></p>',
       '<a href="' + documentUrl + '" style="display:inline-block;background:#4a90e2;color:#ffffff;text-decoration:none;padding:11px 18px;border-radius:6px;font-weight:600">Open document</a>',
       '<p style="font-size:12px;color:#666;margin:24px 0 0">This email was sent by Flexus.</p>',
