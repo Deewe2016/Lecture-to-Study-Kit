@@ -189,6 +189,20 @@ export async function signUp(name: string, email: string, password: string, age:
   return saveSession(session);
 }
 
+export async function requestPasswordReset(email: string, redirectTo: string): Promise<void> {
+  await request('/auth/v1/recover?redirect_to=' + encodeURIComponent(redirectTo), {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  });
+}
+
+export async function updatePassword(password: string, accessToken: string): Promise<void> {
+  await request('/auth/v1/user', {
+    method: 'PUT',
+    body: JSON.stringify({ password }),
+  }, accessToken);
+}
+
 export async function signIn(email: string, password: string): Promise<AuthUser> {
   const session = await request<AuthSession>('/auth/v1/token?grant_type=password', {
     method: 'POST',
