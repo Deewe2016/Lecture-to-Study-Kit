@@ -635,8 +635,8 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
         kind: 'delete',
       }).setTextSelection(from).run();
     };
-    editor.view.dom.addEventListener('keydown', onKeyDown);
-    return () => editor.view.dom.removeEventListener('keydown', onKeyDown);
+    editor.view.dom.addEventListener('keydown', onKeyDown, true);
+    return () => editor.view.dom.removeEventListener('keydown', onKeyDown, true);
   }, [editor, suggestingMode, canEdit]);
 
   const updateWordCount = () => {
