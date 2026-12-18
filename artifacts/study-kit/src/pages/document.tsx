@@ -10,6 +10,8 @@ import { TextStyle } from '@tiptap/extension-text-style';
 import { Highlight } from '@tiptap/extension-highlight';
 import FontFamily from '@tiptap/extension-font-family';
 import { Extension, Mark, Node as TiptapNode, mergeAttributes } from '@tiptap/core';
+import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Highlighter, Image as ImageIcon, Link as LinkIcon, List, ListIndentDecrease, ListIndentIncrease, ListOrdered, Redo, Strikethrough, Underline as UnderlineIcon, Undo, Share2, MessageSquare, X, Check, XCircle } from 'lucide-react';
 import { getAccessToken, getStoredUser } from '@/lib/auth';
 import SelectionAIToolbar from '@/components/selection-ai-toolbar';
@@ -99,6 +101,41 @@ const FontSize = Extension.create({
       unsetFontSize: () => ({ chain }: { chain: () => any }) =>
         chain().setMark('textStyle', { fontSize: null }).removeEmptyTextStyle().run(),
     };
+  },
+});
+
+const commentDecorationKey = new PluginKey<DecorationSet>('documentCommentDecorations');
+
+const CommentDecorations = Extension.create({
+  name: 'commentDecorations',
+  addProseMirrorPlugins() {
+    return [new Plugin<DecorationSet>({
+      key: commentDecorationKey,
+      state: {
+        init: () => DecorationSet.empty,
+        apply(transaction, previous, _oldState, newState) {
+          const commentRows = transaction.getMeta(commentDecorationKey) as CommentRow[] | undefined;
+          if (commentRows) {
+            const decorations = commentRows.flatMap(comment => {
+              const from = comment.anchor?.from;
+              const to = comment.anchor?.to;
+              if (comment.resolved || from == null || to == null || from < 1 || to <= from || to > newState.doc.content.size) return [];
+              return [Decoration.inline(from, to, {
+                class: 'document-comment-anchor',
+                'data-comment-id': comment.id,
+              })];
+            });
+            return DecorationSet.create(newState.doc, decorations);
+          }
+          return previous.map(transaction.mapping, newState.doc);
+        },
+      },
+      props: {
+        decorations(state) {
+          return commentDecorationKey.getState(state) || DecorationSet.empty;
+        },
+      },
+    })];
   },
 });
 
@@ -340,6 +377,7 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
       StarterKit,
       SourceMetadata,
       CommentAnchor,
+      CommentDecorations,
       SuggestionChange,
       TaskList,
       TaskItem,
@@ -448,6 +486,11 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
   }, [id, currentUser?.id]);
 
   useEffect(() => {
+    if (!editor) return;
+    editor.view.dispatch(editor.state.tr.setMeta(commentDecorationKey, comments));
+  }, [editor, comments]);
+
+  useEffect(() => {
     if (!editor || !document || !readyRef.current) return;
     editor.commands.setContent(getInitialContent(document.content), { emitUpdate: false });
   }, [editor, document]);
@@ -547,9 +590,6 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
         parent_id: replyToId,
         mentioned_user_ids: mentionedUserIds,
       }, 'return=representation');
-      if (selectedQuote && !replyToId && editor && created?.[0]?.id) {
-        editor.chain().focus().setTextSelection({ from: selectedQuote.from, to: selectedQuote.to }).setMark('commentAnchor', { commentId: created[0].id }).run();
-      }
       setCommentBody(''); setSelectedQuote(null); setReplyToId(null); setMentionedUserIds([]);
       const updated = await documentApi<CommentRow[]>('/rest/v1/rpc/get_document_comments', 'POST', { p_document_id: id });
       setComments(updated || []);
@@ -559,18 +599,6 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
   const resolveComment = async (comment: CommentRow) => {
     try {
       await documentApi('/rest/v1/document_comments?id=eq.' + encodeURIComponent(comment.id), 'PATCH', { resolved: true });
-      if (editor) {
-        const markType = editor.schema.marks.commentAnchor;
-        const ranges: Array<{ from: number; to: number }> = [];
-        editor.state.doc.descendants((node, position) => {
-          if (node.isText && node.marks.some(mark => mark.type === markType && mark.attrs.commentId === comment.id)) {
-            ranges.push({ from: position, to: position + node.nodeSize });
-          }
-        });
-        let transaction = editor.state.tr;
-        for (const range of ranges.reverse()) transaction = transaction.removeMark(range.from, range.to, markType);
-        if (ranges.length) editor.view.dispatch(transaction);
-      }
       setComments(previous => previous.map(item => item.id === comment.id ? { ...item, resolved: true } : item));
     } catch { setCommentError('Could not resolve this comment.'); }
   };
