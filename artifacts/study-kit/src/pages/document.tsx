@@ -364,6 +364,7 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
   const [selectedQuote, setSelectedQuote] = useState<SelectedQuote | null>(null);
   const [commentError, setCommentError] = useState('');
   const [suggestingMode, setSuggestingMode] = useState(false);
+  const [hasSelectedSuggestion, setHasSelectedSuggestion] = useState(false);
   const [replyToId, setReplyToId] = useState<string | null>(null);
   const [mentionedUserIds, setMentionedUserIds] = useState<string[]>([]);
   const currentUser = getStoredUser();
@@ -399,6 +400,7 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
     content: '<p></p>',
     editable: false,
     onUpdate: () => setStatus('Unsaved changes'),
+    onSelectionUpdate: ({ editor: activeEditor }) => setHasSelectedSuggestion(activeEditor.isActive('suggestionChange')),
   });
 
   const [pageCount, setPageCount] = useState(1);
@@ -791,7 +793,7 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
 
         <span className="document-editor-separator" />
         <button type="button" className={`document-editor-button document-suggest-mode-button ${suggestingMode ? 'is-active' : ''}`} aria-pressed={suggestingMode} onClick={toggleSuggestingMode}>{suggestingMode ? 'Suggesting' : 'Editing'}</button>
-        {editor.isActive('suggestionChange') && <>
+        {hasSelectedSuggestion && <>
           <button type="button" className="document-editor-button" onClick={() => resolveSelectedSuggestion('accept')}><Check size={14}/> Accept</button>
           <button type="button" className="document-editor-button" onClick={() => resolveSelectedSuggestion('reject')}><XCircle size={14}/> Reject</button>
         </>}
