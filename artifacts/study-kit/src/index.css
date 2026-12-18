@@ -987,3 +987,25 @@ img, video, canvas, svg { max-width: 100%; }
   border-bottom: 2px solid var(--accent);
   border-radius: 2px;
 }
+
+
+/* Proposed edits in Suggesting mode remain visible until accepted or rejected. */
+.document-suggestion-change[data-suggestion-kind="insert"] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 1.5px;
+}
+
+.document-suggestion-change[data-suggestion-kind="delete"] {
+  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--text-secondary) 10%, transparent);
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+}
+
+.document-suggest-mode-button.is-active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
