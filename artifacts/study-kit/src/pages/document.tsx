@@ -486,14 +486,14 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
   }, [id, currentUser?.id]);
 
   useEffect(() => {
-    if (!editor) return;
-    editor.view.dispatch(editor.state.tr.setMeta(commentDecorationKey, comments));
-  }, [editor, comments]);
-
-  useEffect(() => {
     if (!editor || !document || !readyRef.current) return;
     editor.commands.setContent(getInitialContent(document.content), { emitUpdate: false });
   }, [editor, document]);
+
+  useEffect(() => {
+    if (!editor) return;
+    editor.view.dispatch(editor.state.tr.setMeta(commentDecorationKey, comments));
+  }, [editor, comments, document]);
 
   const save = async () => {
     if (!editor || !document || !canEdit || !permissionsLoaded) return;
