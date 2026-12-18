@@ -559,8 +559,17 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
   const resolveComment = async (comment: CommentRow) => {
     try {
       await documentApi('/rest/v1/document_comments?id=eq.' + encodeURIComponent(comment.id), 'PATCH', { resolved: true });
-      if (editor && comment.anchor?.from != null && comment.anchor?.to != null) {
-        editor.chain().focus().setTextSelection({ from: comment.anchor.from, to: comment.anchor.to }).unsetMark('commentAnchor').run();
+      if (editor) {
+        const markType = editor.schema.marks.commentAnchor;
+        const ranges: Array<{ from: number; to: number }> = [];
+        editor.state.doc.descendants((node, position) => {
+          if (node.isText && node.marks.some(mark => mark.type === markType && mark.attrs.commentId === comment.id)) {
+            ranges.push({ from: position, to: position + node.nodeSize });
+          }
+        });
+        let transaction = editor.state.tr;
+        for (const range of ranges.reverse()) transaction = transaction.removeMark(range.from, range.to, markType);
+        if (ranges.length) editor.view.dispatch(transaction);
       }
       setComments(previous => previous.map(item => item.id === comment.id ? { ...item, resolved: true } : item));
     } catch { setCommentError('Could not resolve this comment.'); }
