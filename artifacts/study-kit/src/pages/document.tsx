@@ -10,7 +10,7 @@ import { TextStyle } from '@tiptap/extension-text-style';
 import { Highlight } from '@tiptap/extension-highlight';
 import FontFamily from '@tiptap/extension-font-family';
 import { Extension, Mark, Node as TiptapNode, mergeAttributes } from '@tiptap/core';
-import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Highlighter, Image as ImageIcon, Link as LinkIcon, List, ListIndentDecrease, ListIndentIncrease, ListOrdered, Redo, Strikethrough, Underline as UnderlineIcon, Undo, Share2, MessageSquare, X } from 'lucide-react';
+import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Highlighter, Image as ImageIcon, Link as LinkIcon, List, ListIndentDecrease, ListIndentIncrease, ListOrdered, Redo, Strikethrough, Underline as UnderlineIcon, Undo, Share2, MessageSquare, X, Check, XCircle } from 'lucide-react';
 import { getAccessToken, getStoredUser } from '@/lib/auth';
 import SelectionAIToolbar from '@/components/selection-ai-toolbar';
 
@@ -117,6 +117,29 @@ const CommentAnchor = Mark.create({
   parseHTML() { return [{ tag: 'span[data-comment-id]' }]; },
   renderHTML({ HTMLAttributes }) {
     return ['span', mergeAttributes(HTMLAttributes, { class: 'document-comment-anchor' }), 0];
+  },
+});
+
+const SuggestionChange = Mark.create({
+  name: 'suggestionChange',
+  inclusive: false,
+  addAttributes() {
+    return {
+      suggestionId: {
+        default: null,
+        parseHTML: element => element.getAttribute('data-suggestion-id'),
+        renderHTML: attributes => attributes.suggestionId ? { 'data-suggestion-id': attributes.suggestionId } : {},
+      },
+      kind: {
+        default: 'insert',
+        parseHTML: element => element.getAttribute('data-suggestion-kind') || 'insert',
+        renderHTML: attributes => ({ 'data-suggestion-kind': attributes.kind || 'insert' }),
+      },
+    };
+  },
+  parseHTML() { return [{ tag: 'span[data-suggestion-id]' }]; },
+  renderHTML({ HTMLAttributes }) {
+    return ['span', mergeAttributes(HTMLAttributes, { class: 'document-suggestion-change' }), 0];
   },
 });
 
@@ -303,6 +326,7 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
   const [commentBody, setCommentBody] = useState('');
   const [selectedQuote, setSelectedQuote] = useState<SelectedQuote | null>(null);
   const [commentError, setCommentError] = useState('');
+  const [suggestingMode, setSuggestingMode] = useState(false);
   const [replyToId, setReplyToId] = useState<string | null>(null);
   const [mentionedUserIds, setMentionedUserIds] = useState<string[]>([]);
   const currentUser = getStoredUser();
@@ -316,6 +340,7 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
       StarterKit,
       SourceMetadata,
       CommentAnchor,
+      SuggestionChange,
       TaskList,
       TaskItem,
       TableNode,
@@ -538,6 +563,69 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
     } catch { setCommentError('Could not resolve this comment.'); }
   };
 
+  const toggleSuggestingMode = () => {
+    if (!editor) return;
+    if (suggestingMode) {
+      editor.chain().focus().unsetMark('suggestionChange').run();
+      setSuggestingMode(false);
+      return;
+    }
+    editor.chain().focus().setMark('suggestionChange', {
+      suggestionId: crypto.randomUUID(),
+      kind: 'insert',
+    }).run();
+    setSuggestingMode(true);
+  };
+
+  const resolveSelectedSuggestion = (decision: 'accept' | 'reject') => {
+    if (!editor) return;
+    const attrs = editor.getAttributes('suggestionChange') as { suggestionId?: string; kind?: 'insert' | 'delete' };
+    if (!attrs.suggestionId || !attrs.kind) return;
+    const markType = editor.schema.marks.suggestionChange;
+    const ranges: Array<{ from: number; to: number }> = [];
+    editor.state.doc.descendants((node, position) => {
+      if (!node.isText) return;
+      if (node.marks.some(mark => mark.type === markType && mark.attrs.suggestionId === attrs.suggestionId)) {
+        ranges.push({ from: position, to: position + node.nodeSize });
+      }
+    });
+    if (!ranges.length) return;
+    let transaction = editor.state.tr;
+    for (const range of ranges.reverse()) {
+      const shouldDelete = (decision === 'accept' && attrs.kind === 'delete')
+        || (decision === 'reject' && attrs.kind === 'insert');
+      transaction = shouldDelete
+        ? transaction.delete(range.from, range.to)
+        : transaction.removeMark(range.from, range.to, markType);
+    }
+    editor.view.dispatch(transaction);
+  };
+
+  useEffect(() => {
+    if (!editor || !suggestingMode || !canEdit) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Backspace' && event.key !== 'Delete') return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const selection = editor.state.selection;
+      let from = selection.from;
+      let to = selection.to;
+      if (selection.empty) {
+        if (event.key === 'Backspace') from = Math.max(1, from - 1);
+        else to = Math.min(editor.state.doc.content.size - 1, to + 1);
+      }
+      if (from >= to) return;
+      const selectedText = editor.state.doc.textBetween(from, to, '');
+      if (!selectedText || editor.state.doc.rangeHasMark(from, to, editor.schema.marks.suggestionChange)) return;
+      event.preventDefault();
+      editor.chain().focus().setTextSelection({ from, to }).setMark('suggestionChange', {
+        suggestionId: crypto.randomUUID(),
+        kind: 'delete',
+      }).setTextSelection(from).run();
+    };
+    editor.view.dom.addEventListener('keydown', onKeyDown);
+    return () => editor.view.dom.removeEventListener('keydown', onKeyDown);
+  }, [editor, suggestingMode, canEdit]);
+
   const updateWordCount = () => {
     if (!editor) return;
     const text = editor.getText();
@@ -660,6 +748,12 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
           {FONT_SIZES.map((size) => <option key={size} value={size} />)}
         </datalist>
 
+        <span className="document-editor-separator" />
+        <button type="button" className={`document-editor-button document-suggest-mode-button ${suggestingMode ? 'is-active' : ''}`} aria-pressed={suggestingMode} onClick={toggleSuggestingMode}>{suggestingMode ? 'Suggesting' : 'Editing'}</button>
+        {editor.isActive('suggestionChange') && <>
+          <button type="button" className="document-editor-button" onClick={() => resolveSelectedSuggestion('accept')}><Check size={14}/> Accept</button>
+          <button type="button" className="document-editor-button" onClick={() => resolveSelectedSuggestion('reject')}><XCircle size={14}/> Reject</button>
+        </>}
         <span className="document-editor-separator" />
 
         <ToolbarButton label="Bold" active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()}><strong>B</strong></ToolbarButton>
