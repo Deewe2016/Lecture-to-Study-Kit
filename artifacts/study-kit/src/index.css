@@ -979,3 +979,11 @@ img, video, canvas, svg { max-width: 100%; }
   .document-share-dialog { padding: 1rem; }
   .document-comments-panel { top: auto; right: 0.5rem; bottom: 0.5rem; width: calc(100vw - 1rem); max-height: 75vh; }
 }
+
+
+/* Inline anchors connect selected document text to its comment thread. */
+.document-comment-anchor {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-bottom: 2px solid var(--accent);
+  border-radius: 2px;
+}
