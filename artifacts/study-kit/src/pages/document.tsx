@@ -25,7 +25,7 @@ type DocumentRow = {
 };
 
 type SharePerson = { user_id: string; display_name: string; email: string; role: 'owner' | 'viewer' | 'commenter' | 'editor'; is_owner: boolean };
-type CommentRow = { id: string; document_id: string; author_id: string; author_name: string; body: string; anchor: { text?: string; from?: number; to?: number } | null; resolved: boolean; created_at: string };
+type CommentRow = { id: string; document_id: string; author_id: string; author_name: string; body: string; anchor: { text?: string; from?: number; to?: number } | null; resolved: boolean; created_at: string; parent_id: string | null; mentioned_user_ids: string[] };
 type SelectedQuote = { text: string; from: number; to: number };
 
 type SupabaseApiErrorPayload = { message?: string; code?: string; details?: string | null; hint?: string | null };
@@ -312,13 +312,14 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
   const [shareError, setShareError] = useState('');
   const [shareErrorDetail, setShareErrorDetail] = useState('');
   const [shareBusy, setShareBusy] = useState(false);
-  const [shareEmailStatuses, setShareEmailStatuses] = useState<Record<string, 'sent' | 'failed'>>({});
   const [people, setPeople] = useState<SharePerson[]>([]);
   const [comments, setComments] = useState<CommentRow[]>([]);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [commentBody, setCommentBody] = useState('');
   const [selectedQuote, setSelectedQuote] = useState<SelectedQuote | null>(null);
   const [commentError, setCommentError] = useState('');
+  const [replyToId, setReplyToId] = useState<string | null>(null);
+  const [mentionedUserIds, setMentionedUserIds] = useState<string[]>([]);
   const currentUser = getStoredUser();
   const canEdit = role === 'owner' || role === 'editor';
   const canComment = role === 'owner' || role === 'editor' || role === 'commenter';
@@ -484,13 +485,11 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
       if (matches[0].id === currentUser.id) { setShareError('You are already the owner of this document'); return; }
       shareStage = 'insert document share';
       await documentApi('/rest/v1/document_shares?select=*', 'POST', {
-        document_id: id, owner_id: currentUser.id, shared_with_user_id: matches[0].id, role: 'viewer',
+        document_id: id, owner_id: currentUser.id, shared_with_user_id: matches[0].id, role: 'commenter',
       }, 'return=representation');
       setShareEmail('');
       shareStage = 'refresh shared people';
       await refreshPeople();
-      const emailSent = await sendShareEmail(id, matches[0].id, 'viewer', 'shared');
-      setShareEmailStatuses(previous => ({ ...previous, [matches[0].id]: emailSent ? 'sent' : 'failed' }));
     } catch (shareFailure) {
       const supabaseError = shareFailure instanceof SupabaseApiError ? shareFailure : null;
       const diagnostic = {
@@ -523,8 +522,6 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
     try {
       await documentApi('/rest/v1/document_shares?document_id=eq.' + encodeURIComponent(id) + '&shared_with_user_id=eq.' + encodeURIComponent(person.user_id), 'PATCH', { role: nextRole });
       await refreshPeople();
-      const emailSent = await sendShareEmail(id, person.user_id, nextRole as 'viewer' | 'commenter' | 'editor', 'role_changed');
-      setShareEmailStatuses(previous => ({ ...previous, [person.user_id]: emailSent ? 'sent' : 'failed' }));
     } catch { setShareError('Could not change this person’s access.'); }
     finally { setShareBusy(false); }
   };
@@ -543,9 +540,11 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
     try {
       await documentApi('/rest/v1/document_comments?select=*', 'POST', {
         document_id: id, author_id: currentUser.id, body: commentBody.trim(),
-        anchor: selectedQuote ? { text: selectedQuote.text, from: selectedQuote.from, to: selectedQuote.to } : null,
+        anchor: selectedQuote && !replyToId ? { text: selectedQuote.text, from: selectedQuote.from, to: selectedQuote.to } : null,
+        parent_id: replyToId,
+        mentioned_user_ids: mentionedUserIds,
       }, 'return=minimal');
-      setCommentBody(''); setSelectedQuote(null);
+      setCommentBody(''); setSelectedQuote(null); setReplyToId(null); setMentionedUserIds([]);
       const updated = await documentApi<CommentRow[]>('/rest/v1/rpc/get_document_comments', 'POST', { p_document_id: id });
       setComments(updated || []);
     } catch { setCommentError('Could not add your comment. Please try again.'); }
@@ -744,8 +743,8 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
             {role === 'owner' && <div className="mt-5 flex gap-2"><input type="email" value={shareEmail} onChange={event => setShareEmail(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') void addPerson(); }} placeholder="Add people by email" className="min-w-0 flex-1 rounded-lg border border-input bg-background px-3 py-2.5 text-sm outline-none focus:border-primary"/><button type="button" disabled={shareBusy || !shareEmail.trim()} onClick={() => void addPerson()} className="document-editor-button document-share-add-button">{shareBusy ? 'Adding…' : 'Add'}</button></div>}
             {shareError && <div className="mt-2" role="alert"><p className="text-xs text-red-400">{shareError}</p>{shareErrorDetail && <p className="mt-1 text-xs text-muted-foreground">{shareErrorDetail}</p>}</div>}
             <h3 className="mt-6 text-xs font-semibold uppercase tracking-wide text-muted-foreground">People with access</h3>
-            <div className="mt-3 space-y-3">{people.map(person => <div key={person.user_id} className="flex items-center gap-3 border-b border-border pb-3 last:border-0"><div className="min-w-0 flex-1">{person.display_name?.trim() ? <><p className="truncate text-sm font-medium">{person.display_name}{person.is_owner ? ' (you)' : ''}</p><p className="truncate text-xs text-muted-foreground">{person.email}</p></> : <p className="truncate text-sm font-medium">{person.email}{person.is_owner ? ' (you)' : ''}</p>}{shareEmailStatuses[person.user_id] && <p className="mt-1 text-xs text-muted-foreground">{shareEmailStatuses[person.user_id] === 'sent' ? 'Email sent' : 'Email could not be sent'}</p>}</div>{role === 'owner' && !person.is_owner ? <select aria-label={'Role for ' + person.display_name} value={person.role} disabled={shareBusy} onChange={event => void updatePersonRole(person, event.target.value)} className="rounded-md border border-input bg-background px-2 py-1.5 text-xs"><option value="viewer">Viewer</option><option value="commenter">Commenter</option><option value="editor">Editor</option><option value="remove">Remove access</option></select> : <span className="text-xs text-muted-foreground">{person.is_owner ? 'Owner' : person.role[0].toUpperCase() + person.role.slice(1)}</span>}</div>)}{people.length === 0 && <p className="text-sm text-muted-foreground">Only you have access to this document.</p>}</div>
-            <div className="mt-5 flex justify-end"><button type="button" className="document-editor-button" onClick={() => setShareOpen(false)}>Done</button></div>
+            <div className="mt-3 space-y-3">{people.map(person => <div key={person.user_id} className="flex items-center gap-3 border-b border-border pb-3 last:border-0"><div className="min-w-0 flex-1">{person.display_name?.trim() ? <><p className="truncate text-sm font-medium">{person.display_name}{person.is_owner ? ' (you)' : ''}</p><p className="truncate text-xs text-muted-foreground">{person.email}</p></> : <p className="truncate text-sm font-medium">{person.email}{person.is_owner ? ' (you)' : ''}</p>}</div>{role === 'owner' && !person.is_owner ? <select aria-label={'Role for ' + person.display_name} value={person.role} disabled={shareBusy} onChange={event => void updatePersonRole(person, event.target.value)} className="rounded-md border border-input bg-background px-2 py-1.5 text-xs"><option value="viewer">Viewer</option><option value="commenter">Commenter</option><option value="editor">Editor</option><option value="remove">Remove access</option></select> : <span className="text-xs text-muted-foreground">{person.is_owner ? 'Owner' : person.role[0].toUpperCase() + person.role.slice(1)}</span>}</div>)}{people.length === 0 && <p className="text-sm text-muted-foreground">Only you have access to this document.</p>}</div>
+            <p className="mt-3 text-xs text-muted-foreground">New people are added as Commenters so they can leave comments. Change someone to Viewer if you want read-only access.</p><div className="mt-5 flex justify-end"><button type="button" className="document-editor-button" onClick={() => setShareOpen(false)}>Done</button></div>
           </div>
         </div>
       )}
