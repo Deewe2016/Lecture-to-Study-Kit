@@ -9,7 +9,7 @@ import { Color } from '@tiptap/extension-color';
 import { TextStyle } from '@tiptap/extension-text-style';
 import { Highlight } from '@tiptap/extension-highlight';
 import FontFamily from '@tiptap/extension-font-family';
-import { Extension, Node as TiptapNode, mergeAttributes } from '@tiptap/core';
+import { Extension, Mark, Node as TiptapNode, mergeAttributes } from '@tiptap/core';
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Highlighter, Image as ImageIcon, Link as LinkIcon, List, ListIndentDecrease, ListIndentIncrease, ListOrdered, Redo, Strikethrough, Underline as UnderlineIcon, Undo, Share2, MessageSquare, X } from 'lucide-react';
 import { getAccessToken, getStoredUser } from '@/lib/auth';
 import SelectionAIToolbar from '@/components/selection-ai-toolbar';
@@ -132,6 +132,24 @@ const FontSize = Extension.create({
       unsetFontSize: () => ({ chain }: { chain: () => any }) =>
         chain().setMark('textStyle', { fontSize: null }).removeEmptyTextStyle().run(),
     };
+  },
+});
+
+const CommentAnchor = Mark.create({
+  name: 'commentAnchor',
+  inclusive: false,
+  addAttributes() {
+    return {
+      commentId: {
+        default: null,
+        parseHTML: element => element.getAttribute('data-comment-id'),
+        renderHTML: attributes => attributes.commentId ? { 'data-comment-id': attributes.commentId } : {},
+      },
+    };
+  },
+  parseHTML() { return [{ tag: 'span[data-comment-id]' }]; },
+  renderHTML({ HTMLAttributes }) {
+    return ['span', mergeAttributes(HTMLAttributes, { class: 'document-comment-anchor' }), 0];
   },
 });
 
@@ -330,6 +348,7 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
     extensions: [
       StarterKit,
       SourceMetadata,
+      CommentAnchor,
       TaskList,
       TaskItem,
       TableNode,
@@ -538,12 +557,15 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
     if (!currentUser?.id || !commentBody.trim() || !canComment) return;
     setCommentError('');
     try {
-      await documentApi('/rest/v1/document_comments?select=*', 'POST', {
+      const created = await documentApi<CommentRow[]>('/rest/v1/document_comments?select=*', 'POST', {
         document_id: id, author_id: currentUser.id, body: commentBody.trim(),
         anchor: selectedQuote && !replyToId ? { text: selectedQuote.text, from: selectedQuote.from, to: selectedQuote.to } : null,
         parent_id: replyToId,
         mentioned_user_ids: mentionedUserIds,
-      }, 'return=minimal');
+      }, 'return=representation');
+      if (selectedQuote && !replyToId && editor && created?.[0]?.id) {
+        editor.chain().focus().setTextSelection({ from: selectedQuote.from, to: selectedQuote.to }).setMark('commentAnchor', { commentId: created[0].id }).run();
+      }
       setCommentBody(''); setSelectedQuote(null); setReplyToId(null); setMentionedUserIds([]);
       const updated = await documentApi<CommentRow[]>('/rest/v1/rpc/get_document_comments', 'POST', { p_document_id: id });
       setComments(updated || []);
