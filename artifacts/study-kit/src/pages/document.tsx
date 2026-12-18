@@ -159,7 +159,7 @@ const CommentAnchor = Mark.create({
 
 const SuggestionChange = Mark.create({
   name: 'suggestionChange',
-  inclusive: false,
+  inclusive: true,
   addAttributes() {
     return {
       suggestionId: {
