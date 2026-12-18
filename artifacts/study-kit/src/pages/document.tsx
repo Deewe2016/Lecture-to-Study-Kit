@@ -559,6 +559,9 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
   const resolveComment = async (comment: CommentRow) => {
     try {
       await documentApi('/rest/v1/document_comments?id=eq.' + encodeURIComponent(comment.id), 'PATCH', { resolved: true });
+      if (editor && comment.anchor?.from != null && comment.anchor?.to != null) {
+        editor.chain().focus().setTextSelection({ from: comment.anchor.from, to: comment.anchor.to }).unsetMark('commentAnchor').run();
+      }
       setComments(previous => previous.map(item => item.id === comment.id ? { ...item, resolved: true } : item));
     } catch { setCommentError('Could not resolve this comment.'); }
   };
@@ -570,7 +573,8 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
       setSuggestingMode(false);
       return;
     }
-    editor.chain().focus().setMark('suggestionChange', {
+    const cursor = editor.state.selection.to;
+    editor.chain().focus().setTextSelection(cursor).setMark('suggestionChange', {
       suggestionId: crypto.randomUUID(),
       kind: 'insert',
     }).run();
