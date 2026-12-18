@@ -62,39 +62,6 @@ async function documentApi<T>(path: string, method = 'GET', body?: unknown, pref
   return response.json() as Promise<T>;
 }
 
-type ShareEmailEvent = 'shared' | 'role_changed';
-
-async function sendShareEmail(documentId: string, recipientUserId: string, role: 'viewer' | 'commenter' | 'editor', event: ShareEmailEvent): Promise<boolean> {
-  const token = getAccessToken();
-  if (!token) {
-    console.error('[Flexus] Could not send document share email: no active access token.');
-    return false;
-  }
-  try {
-    const response = await fetch('/api/send-share-email', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-      body: JSON.stringify({ documentId, recipientUserId, role, event }),
-    });
-    const result = await response.json().catch(() => ({})) as { sent?: boolean };
-    if (!response.ok || result.sent !== true) {
-      console.error('[Flexus] Document share email was not sent.', {
-        status: response.status,
-        documentId,
-        recipientUserId,
-      });
-      return false;
-    }
-    return true;
-  } catch (error) {
-    console.error('[Flexus] Document share email request failed.', {
-      documentId,
-      recipientUserId,
-      message: error instanceof Error ? error.message : String(error),
-    });
-    return false;
-  }
-}
 
 const FONT_FAMILIES = ['Arial', 'Times New Roman', 'Courier New', 'Georgia', 'Verdana'];
 const FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 48, 64, 72, 96];
@@ -545,14 +512,6 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
     finally { setShareBusy(false); }
   };
 
-  const captureSelection = () => {
-    if (!editor || !canComment) return;
-    const { from, to, empty } = editor.state.selection;
-    if (empty) return;
-    const text = editor.state.doc.textBetween(from, to, ' ').trim();
-    if (text) { setSelectedQuote({ text, from, to }); setCommentsOpen(true); }
-  };
-
   const addComment = async () => {
     if (!currentUser?.id || !commentBody.trim() || !canComment) return;
     setCommentError('');
@@ -774,7 +733,7 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
         <div className="flex items-center justify-between border-b border-border pb-3"><h2 className="font-semibold">Comments</h2><button type="button" className="document-editor-icon-button" onClick={() => setCommentsOpen(false)} aria-label="Close comments"><X size={17}/></button></div>
         {selectedQuote && !replyToId && <div className="mt-3 rounded-lg border border-border bg-secondary/50 p-3 text-xs text-muted-foreground">“{selectedQuote.text}”</div>}
         <div className="mt-4 flex-1 space-y-3 overflow-y-auto">{comments.filter(comment => !comment.parent_id && !comment.resolved).map(comment => <article key={comment.id} className="rounded-lg border border-border bg-card p-3"><div className="flex items-start justify-between gap-2"><div><p className="text-xs font-semibold">{comment.author_name}</p><p className="mt-0.5 text-[10px] text-muted-foreground">{new Date(comment.created_at).toLocaleString()}</p></div>{canComment && <button type="button" className="text-[10px] text-muted-foreground hover:text-foreground" onClick={() => void resolveComment(comment)}>Resolve</button>}</div>{comment.anchor?.text && <p className="mt-2 border-l-2 border-primary/50 pl-2 text-[11px] text-muted-foreground">{comment.anchor.text}</p>}<p className="mt-2 whitespace-pre-wrap text-sm">{comment.body}</p>{(comment.mentioned_user_ids || []).length > 0 && <p className="mt-2 text-[10px] text-muted-foreground">Tagged: {people.filter(person => comment.mentioned_user_ids.includes(person.user_id)).map(person => person.display_name || person.email).join(', ')}</p>}{comments.filter(reply => reply.parent_id === comment.id && !reply.resolved).map(reply => <div key={reply.id} className="mt-3 border-l-2 border-border pl-3"><p className="text-xs font-semibold">{reply.author_name}</p><p className="mt-1 whitespace-pre-wrap text-sm">{reply.body}</p></div>)}{canComment && <button type="button" className="mt-3 text-xs font-medium text-primary hover:underline" onClick={() => { setReplyToId(comment.id); setSelectedQuote(null); setCommentBody(''); }}>Reply</button>}</article>)}{comments.filter(comment => !comment.parent_id && !comment.resolved).length === 0 && <p className="py-8 text-center text-xs text-muted-foreground">No open comments.</p>}</div>
-        {canComment && <div className="mt-4 border-t border-border pt-3">{replyToId && <div className="mb-2 flex items-center justify-between text-xs text-muted-foreground"><span>Replying to {comments.find(comment => comment.id === replyToId)?.author_name || 'comment'}</span><button type="button" onClick={() => setReplyToId(null)} className="text-primary">Cancel</button></div>}<textarea value={commentBody} onChange={event => setCommentBody(event.target.value)} rows={3} placeholder={replyToId ? "Write a reply…" : "Add a comment…"} className="w-full resize-y rounded-lg border border-input bg-background p-3 text-sm outline-none focus:border-primary"/><div className="mt-2 flex items-center gap-2"><select aria-label="Tag a collaborator" value="" onChange={event => { const value = event.target.value; if (value) setMentionedUserIds(previous => previous.includes(value) ? previous : [...previous, value]); }} className="min-w-0 flex-1 rounded-md border border-input bg-background px-2 py-2 text-xs"><option value="">Tag people…</option>{people.filter(person => !person.is_owner && !mentionedUserIds.includes(person.user_id)).map(person => <option key={person.user_id} value={person.user_id}>{person.display_name || person.email}</option>)}</select><button type="button" disabled={!commentBody.trim()} onClick={() => void addComment()} className="rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50">{replyToId ? 'Reply' : 'Comment'}</button></div>{mentionedUserIds.length > 0 && <div className="mt-2 flex flex-wrap gap-1">{people.filter(person => mentionedUserIds.includes(person.user_id)).map(person => <button key={person.user_id} type="button" onClick={() => setMentionedUserIds(previous => previous.filter(userId => userId !== person.user_id))} className="rounded-full bg-secondary px-2 py-1 text-[10px] text-foreground">{person.display_name || person.email} ×</button>)}</div>}{commentError && <p className="mt-2 text-xs text-red-400">{commentError}</p>}</div>}
+        {canComment && <div className="mt-4 border-t border-border pt-3">{replyToId && <div className="mb-2 flex items-center justify-between text-xs text-muted-foreground"><span>Replying to {comments.find(comment => comment.id === replyToId)?.author_name || 'comment'}</span><button type="button" onClick={() => setReplyToId(null)} className="text-primary">Cancel</button></div>}<textarea value={commentBody} onChange={event => setCommentBody(event.target.value)} rows={3} placeholder={replyToId ? "Write a reply…" : "Add a comment…"} className="w-full resize-y rounded-lg border border-input bg-background p-3 text-sm outline-none focus:border-primary"/><div className="mt-2 flex items-center gap-2"><select aria-label="Tag a collaborator" value="" onChange={event => { const value = event.target.value; if (value) setMentionedUserIds(previous => previous.includes(value) ? previous : [...previous, value]); }} className="min-w-0 flex-1 rounded-md border border-input bg-background px-2 py-2 text-xs"><option value="">Tag people…</option>{people.filter(person => !mentionedUserIds.includes(person.user_id)).map(person => <option key={person.user_id} value={person.user_id}>{person.display_name || person.email}</option>)}</select><button type="button" disabled={!commentBody.trim()} onClick={() => void addComment()} className="rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50">{replyToId ? 'Reply' : 'Comment'}</button></div>{mentionedUserIds.length > 0 && <div className="mt-2 flex flex-wrap gap-1">{people.filter(person => mentionedUserIds.includes(person.user_id)).map(person => <button key={person.user_id} type="button" onClick={() => setMentionedUserIds(previous => previous.filter(userId => userId !== person.user_id))} className="rounded-full bg-secondary px-2 py-1 text-[10px] text-foreground">{person.display_name || person.email} ×</button>)}</div>}{commentError && <p className="mt-2 text-xs text-red-400">{commentError}</p>}</div>}
       </aside>}
       {wordCountOpen && (
         <div className="document-word-count-overlay" role="dialog" aria-modal="true" aria-labelledby="document-word-count-title">
