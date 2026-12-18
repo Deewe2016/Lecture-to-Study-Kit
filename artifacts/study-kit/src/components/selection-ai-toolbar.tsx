@@ -125,7 +125,7 @@ function parseJsonArray(raw: string) {
   return value;
 }
 
-export default function SelectionAIToolbar() {
+export default function SelectionAIToolbar({ onComment, canComment = false }: { onComment?: (selectedText: string) => void; canComment?: boolean }) {
   const { toast } = useToast();
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const chatInputRef = useRef<HTMLInputElement | null>(null);
@@ -313,10 +313,14 @@ Text: ${selected}` }], QUIZ_SYSTEM_PROMPT);
   return (
     <div ref={toolbarRef} data-selection-ai-toolbar className="fixed z-[10000]" style={position} onMouseDown={(e) => e.stopPropagation()}>
       {!open && !chatOpen ? (
-        <button type="button" onMouseDown={(e) => { e.preventDefault(); savedTextRef.current = selectionRef.current || window.getSelection()?.toString() || ''; }} onClick={() => setOpen(true)} className="flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-xs font-semibold text-foreground shadow-lg hover:bg-secondary">
-          <Sparkles size={14} />
-          AI
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button type="button" onMouseDown={(e) => { e.preventDefault(); savedTextRef.current = selectionRef.current || window.getSelection()?.toString() || ''; }} onClick={() => setOpen(true)} className="flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-xs font-semibold text-foreground shadow-lg hover:bg-secondary">
+            <Sparkles size={14} /> AI
+          </button>
+          {canComment && <button type="button" onMouseDown={(e) => { e.preventDefault(); savedTextRef.current = selectionRef.current || window.getSelection()?.toString() || ''; }} onClick={() => { const selected = savedTextRef.current || selectionRef.current; if (selected) onComment?.(selected); hide(); }} className="flex h-9 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-xs font-semibold text-foreground shadow-lg hover:bg-secondary">
+            <MessageCircle size={14} /> Comment
+          </button>}
+        </div>
       ) : chatOpen ? (
         <div className="absolute left-[calc(100%+8px)] top-0 flex h-[330px] w-[330px] flex-col rounded-lg border border-border bg-card p-3 text-foreground shadow-2xl">
           <div className="flex items-start justify-between gap-2 border-b border-border pb-2">
