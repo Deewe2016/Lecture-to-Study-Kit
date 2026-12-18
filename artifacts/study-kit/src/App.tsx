@@ -4217,7 +4217,9 @@ function App() {
     );
   }
 
-  if (!user) {
+  const isPasswordRecovery = location === '/auth' && new URLSearchParams(window.location.hash.slice(1)).get('type') === 'recovery';
+
+  if (!user || isPasswordRecovery) {
     if (location === '/auth') {
       return (
         <AuthPage
