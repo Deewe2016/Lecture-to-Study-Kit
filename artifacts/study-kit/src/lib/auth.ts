@@ -1,6 +1,11 @@
 const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL || '').replace(/\/$/, '');
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
 const SESSION_KEY = 'flexus-auth-session';
+const LAST_ACTIVITY_KEY = 'flexus-auth-last-activity';
+const LAST_REFRESH_KEY = 'flexus-auth-last-refresh';
+const SESSION_INACTIVITY_LIMIT = 60 * 24 * 60 * 60 * 1000;
+const MIN_REFRESH_INTERVAL = 60 * 1000;
+const ACTIVITY_STORAGE_INTERVAL = 30 * 1000;
 
 export type AuthUser = {
   id: string;
@@ -44,6 +49,8 @@ function emitAuthState(event: 'TOKEN_REFRESHED' | 'SIGNED_OUT') {
 
 function saveSession(session: AuthSession) {
   localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  localStorage.setItem(LAST_REFRESH_KEY, String(Date.now()));
+  localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
   return toUser(session.user);
 }
 
@@ -283,8 +290,9 @@ export function getSupabaseUploadConfig() {
 let authMaintenanceStarted = false;
 
 /**
- * Start one app-wide session maintainer. It refreshes on a 30-minute cadence
- * and checks again when a suspended tab becomes visible.
+ * Refreshes only in response to workspace visits or real user activity.
+ * Supabase's Auth inactivity timeout is the server-side 60-day enforcement;
+ * this client-side guard also avoids refreshing a locally idle session.
  */
 export function startAuthSessionMaintenance() {
   if (authMaintenanceStarted || typeof window === 'undefined') return;
@@ -292,38 +300,74 @@ export function startAuthSessionMaintenance() {
 
   const onAuthStateChange = (event: Event) => {
     const authEvent = (event as CustomEvent<{ event?: string }>).detail?.event;
-    if (authEvent === 'TOKEN_REFRESHED') {
-      console.log('Token refreshed successfully');
-    } else if (authEvent === 'SIGNED_OUT' && window.location.pathname !== '/auth') {
+    if (authEvent === 'SIGNED_OUT' && window.location.pathname !== '/auth') {
       window.location.assign('/auth');
     }
   };
   window.addEventListener('flexus-auth-state-change', onAuthStateChange);
 
-  const refreshIfExpiring = async (force = false) => {
+  let lastStoredActivityWrite = 0;
+  let refreshInProgress = false;
+
+  const endExpiredSession = async () => {
+    await signOut();
+    window.location.assign('/auth');
+  };
+
+  const recordActivity = () => {
+    const now = Date.now();
+    const previousActivity = Number(localStorage.getItem(LAST_ACTIVITY_KEY) || 0);
+
+    if (previousActivity && now - previousActivity >= SESSION_INACTIVITY_LIMIT) {
+      void endExpiredSession();
+      return;
+    }
+
+    if (!previousActivity) {
+      localStorage.setItem(LAST_ACTIVITY_KEY, String(now));
+    } else if (now - lastStoredActivityWrite >= ACTIVITY_STORAGE_INTERVAL) {
+      localStorage.setItem(LAST_ACTIVITY_KEY, String(now));
+      lastStoredActivityWrite = now;
+    }
+
+    const lastRefresh = Number(localStorage.getItem(LAST_REFRESH_KEY) || 0);
+    if (refreshInProgress || (lastRefresh && now - lastRefresh < MIN_REFRESH_INTERVAL)) return;
+
     const session = readSession();
     if (!session?.refresh_token) return;
-    let expiresSoon = force;
-    try {
-      const payload = JSON.parse(atob(session.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
-      expiresSoon = expiresSoon || (typeof payload.exp === 'number' && payload.exp * 1000 - Date.now() <= 10 * 60 * 1000);
-    } catch {
-      expiresSoon = true;
-    }
-    if (!expiresSoon) return;
-    const token = await refreshAccessToken();
-    if (!token) console.error('Session refresh failed: no valid session was returned.');
+
+    refreshInProgress = true;
+    void refreshAccessToken()
+      .then((token) => {
+        if (!token) {
+          void endExpiredSession();
+          return;
+        }
+        localStorage.setItem(LAST_REFRESH_KEY, String(Date.now()));
+      })
+      .catch((error) => console.error('Session refresh failed:', error))
+      .finally(() => {
+        refreshInProgress = false;
+      });
   };
 
-  window.setInterval(() => {
-    void refreshIfExpiring(true).catch((error) => console.error('Session refresh failed:', error));
-  }, 30 * 60 * 1000);
+  // Visiting the workspace itself counts as activity and renews the window.
+  recordActivity();
 
-  const onVisibilityChange = () => {
-    if (document.visibilityState === 'visible') {
-      void refreshIfExpiring().catch((error) => console.error('Session refresh failed:', error));
-    }
+  const activityEvents: Array<keyof WindowEventMap> = [
+    'pointerdown',
+    'keydown',
+    'wheel',
+    'touchstart',
+    'click',
+  ];
+  activityEvents.forEach((eventName) => {
+    window.addEventListener(eventName, recordActivity, { passive: true });
+  });
+
+  const onWorkspaceReturn = () => {
+    if (document.visibilityState === 'visible') recordActivity();
   };
-  document.addEventListener('visibilitychange', onVisibilityChange);
-  window.addEventListener('focus', onVisibilityChange);
+  document.addEventListener('visibilitychange', onWorkspaceReturn);
+  window.addEventListener('focus', onWorkspaceReturn);
 }
