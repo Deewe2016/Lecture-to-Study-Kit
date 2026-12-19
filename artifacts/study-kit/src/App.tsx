@@ -72,6 +72,7 @@ import {
   getStoredUser,
   getAccessToken,
   signOut,
+  startAuthSessionMaintenance,
   type AuthUser,
 } from '@/lib/auth';
 import './index.css';
@@ -4191,6 +4192,10 @@ function App() {
     useState(true);
 
   const [location, setLocation] = useLocation();
+
+  useEffect(() => {
+    startAuthSessionMaintenance();
+  }, []);
 
   useEffect(() => {
     void getCurrentUser()
