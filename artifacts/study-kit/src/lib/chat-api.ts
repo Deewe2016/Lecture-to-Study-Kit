@@ -100,7 +100,14 @@ export async function searchUsers(query: string, currentUserId: string): Promise
     body: JSON.stringify({ p_query: trimmed, p_current_user_id: currentUserId }),
   });
 }
-export async function getUsersByIds(ids: string[]): Promise<ChatUser[]> { if (!ids.length) return []; return rest<ChatUser[]>(`/rest/v1/users?select=id,email,display_name&id=in.${encodeURIComponent(`(${ids.join(',')})`)}`); }
+export async function getUsersByIds(ids: string[]): Promise<ChatUser[]> {
+  const uniqueIds = Array.from(new Set(ids.filter(Boolean)));
+  if (!uniqueIds.length) return [];
+  return rest<ChatUser[]>('/rest/v1/rpc/get_chat_users', {
+    method: 'POST',
+    body: JSON.stringify({ p_user_ids: uniqueIds }),
+  });
+}
 export async function getSpaces(currentUserId: string): Promise<ChatSpace[]> { return rest<ChatSpace[]>(`/rest/v1/spaces?select=id,name,members,created_by,created_at&members=cs.${encodeURIComponent(`{${currentUserId}}`)}&order=created_at.desc`); }
 export async function createSpace(name: string, members: string[], currentUserId: string): Promise<ChatSpace> {
   const allMembers = Array.from(
