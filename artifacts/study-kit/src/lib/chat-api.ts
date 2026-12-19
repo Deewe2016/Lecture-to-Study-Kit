@@ -93,10 +93,12 @@ async function rest<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export async function searchUsers(query: string, currentUserId: string): Promise<ChatUser[]> {
-  const trimmed = query.trim(); if (!trimmed) return [];
-  const encoded = encodeURIComponent(trimmed.replace(/[%_]/g, (value) => `%${value.charCodeAt(0).toString(16)}`));
-  const or = `display_name.ilike.*${encoded}*,email.ilike.*${encoded}*`;
-  return rest<ChatUser[]>(`/rest/v1/users?select=id,email,display_name&id=neq.${encodeURIComponent(currentUserId)}&or=${encodeURIComponent(or)}&limit=20`);
+  const trimmed = query.trim();
+  if (trimmed.length < 2) return [];
+  return rest<ChatUser[]>('/rest/v1/rpc/search_chat_users', {
+    method: 'POST',
+    body: JSON.stringify({ p_query: trimmed, p_current_user_id: currentUserId }),
+  });
 }
 export async function getUsersByIds(ids: string[]): Promise<ChatUser[]> { if (!ids.length) return []; return rest<ChatUser[]>(`/rest/v1/users?select=id,email,display_name&id=in.${encodeURIComponent(`(${ids.join(',')})`)}`); }
 export async function getSpaces(currentUserId: string): Promise<ChatSpace[]> { return rest<ChatSpace[]>(`/rest/v1/spaces?select=id,name,members,created_by,created_at&members=cs.${encodeURIComponent(`{${currentUserId}}`)}&order=created_at.desc`); }
