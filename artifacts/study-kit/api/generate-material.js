@@ -19,32 +19,53 @@ export default async function handler(req, res) {
   if (!instruction && !source && !imageDataUrl) return res.status(400).json({ error: "Generation failed. Please try again." });
 
   const apiKey = process.env.GROQ_API_KEY;
-  if (!apiKey) return res.status(500).json({ error: "Generation failed. Please try again." });
+  if (!apiKey) {
+    console.error("[Study Material] Groq call failed: GROQ_API_KEY is not configured.");
+    return res.status(500).json({ error: "Generation failed. Please try again." });
+  }
 
-  const isInteractiveRequest = /\b(interactive|game|matching|match-up|simulator|simulation|calculator|practice (?:tool|app)|web app|app|tool|activity|drag[- ]and[- ]drop|clickable|builder|generator|timer|tracker)\b/i.test(instruction);
-  const isProgrammingRequest = /\b(code|program|script|function|algorithm|python|javascript|typescript|html|css|java|c\+\+|c#|ruby|swift|kotlin|sql|bash|shell|react)\b/i.test(instruction);
-  const isVocabularyRequest = /\b(vocab(?:ulary)?|word\s*list|verbal reasoning|definitions|words)\b/i.test(instruction);
-  const system = isInteractiveRequest
-    ? [
-        "Create one complete, self-contained HTML document for the requested interactive learning activity.",
-        "Put all CSS inside inline style elements and all JavaScript inside inline script elements. Do not use external scripts, stylesheets, fonts, images, libraries, URLs, network requests, fetch, XMLHttpRequest, WebSocket, or service workers.",
-        "Include a Content-Security-Policy meta tag as the first element inside head with exactly: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'.",
-        "Make the activity fully usable with mouse, keyboard, and touch where appropriate. Include clear instructions, feedback, and a way to restart. Keep the design responsive and accessible.",
-        "Calibrate the vocabulary, wording, examples, and difficulty to the student's age and school grade. Avoid collecting or transmitting personal information.",
-        "Return only the HTML source, with html, head, and body elements. Do not wrap it in Markdown fences or add commentary."
-      ].join("\n")
-    : [
-        "Create complete, accurate study material in Markdown. Return the actual study material, not JSON and not an explanation of what you would create.",
-        "Use Markdown headings, paragraphs, bullet lists, numbered lists, and GitHub-flavored Markdown tables whenever they make the material clearer.",
-        "Do not include a source URL, file path, or source line unless the user explicitly asks for one.",
-        "Adapt vocabulary, explanations, examples, and difficulty to the student's age and school grade. Keep definitions clear, friendly, and age-appropriate.",
-        isProgrammingRequest
-          ? "For programming requests, explain the approach briefly, then provide the complete working program in a fenced Markdown code block. Put the correct language identifier immediately after the opening fence. Preserve correct indentation and include short, age-appropriate explanations of important parts. Do not put code in a table."
-          : isVocabularyRequest
-            ? "For a vocabulary or verbal-reasoning word-list request, start with a clear Markdown heading, then provide a numbered list. Each item must contain one useful word in bold followed by a short, student-friendly definition and, when helpful, a brief example. Include a substantial set of relevant words, not just a few."
-            : "Organize the response with a useful title and clear sections. Include enough detail to fulfill the request, but do not add unrelated material.",
-        "If a source file is supplied, use it as context and do not invent facts that contradict it."
-      ].join("\n");
+  let isInteractiveRequest = false;
+  let isProgrammingRequest = false;
+  let isVocabularyRequest = false;
+  try {
+    // Only unmistakable interactive requests leave the standard document path.
+    isInteractiveRequest = /\b(interactive|game|simulator|simulation|calculator|drag[- ]and[- ]drop|clickable)\b/i.test(instruction);
+    isProgrammingRequest = /\b(code|program(?:ming)?|script|algorithm|python|javascript|typescript|html|css|java|c\+\+|c#|ruby|swift|kotlin|sql|bash|shell|react)\b/i.test(instruction);
+    isVocabularyRequest = /\b(vocab(?:ulary)?|word\s*list|verbal reasoning|definitions|words)\b/i.test(instruction);
+  } catch (error) {
+    console.error("[Study Material] Type detection failed:", error instanceof Error ? error.message : error);
+    isInteractiveRequest = false;
+    isProgrammingRequest = false;
+    isVocabularyRequest = false;
+  }
+
+  const normalSystem = [
+    "Create complete, accurate study material in Markdown. Return the actual study material, not JSON and not an explanation of what you would create.",
+    "Use Markdown headings, paragraphs, bullet lists, numbered lists, and GitHub-flavored Markdown tables whenever they make the material clearer.",
+    "Do not include a source URL, file path, or source line unless the user explicitly asks for one.",
+    "Adapt vocabulary, explanations, examples, and difficulty to the student's age and school grade. Keep definitions clear, friendly, and age-appropriate.",
+    isVocabularyRequest
+      ? "For a vocabulary or verbal-reasoning word-list request, start with a clear Markdown heading, then provide a numbered list. Each item must contain one useful word in bold followed by a short, student-friendly definition and, when helpful, a brief example. Include a substantial set of relevant words, not just a few."
+      : "Organize the response with a useful title and clear sections. Include enough detail to fulfill the request, but do not add unrelated material.",
+    "If a source file is supplied, use it as context and do not invent facts that contradict it."
+  ].join("\n");
+
+  const programmingSystem = [
+    "Create complete, accurate study material in Markdown. Return the actual study material, not JSON.",
+    "Explain the programming approach briefly, then provide complete working code in a fenced Markdown code block with the correct language identifier.",
+    "Preserve code indentation and include short, age-appropriate explanations. Do not put code in a table.",
+    "Adapt vocabulary and difficulty to the student's age and school grade.",
+    "If a source file is supplied, use it as context and do not invent facts that contradict it."
+  ].join("\n");
+
+  const interactiveSystem = [
+    "Create one complete, self-contained HTML document for the requested interactive learning activity.",
+    "Put all CSS inside inline style elements and all JavaScript inside inline script elements. Do not use external scripts, stylesheets, fonts, images, libraries, URLs, network requests, fetch, XMLHttpRequest, WebSocket, or service workers.",
+    "Include a Content-Security-Policy meta tag as the first element inside head with exactly: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'.",
+    "Make the activity fully usable with mouse, keyboard, and touch where appropriate. Include clear instructions, feedback, and a way to restart. Keep the design responsive and accessible.",
+    "Calibrate vocabulary, wording, examples, and difficulty to the student's age and school grade. Avoid collecting or transmitting personal information.",
+    "Return only the HTML source, with html, head, and body elements. Do not wrap it in Markdown fences or add commentary."
+  ].join("\n");
 
   const userParts = [
     "Student age: " + (age === null ? "not provided" : String(age)),
@@ -56,7 +77,12 @@ export default async function handler(req, res) {
   ].filter(Boolean);
   const userContent = userParts.join("\n\n");
 
+  let mode = isInteractiveRequest ? "interactive" : "document";
+  let useProgrammingPrompt = isProgrammingRequest;
   for (let attempt = 1; attempt <= 3; attempt += 1) {
+    let messageContent = "";
+    let finishReason = null;
+
     try {
       const requestContent = imageDataUrl
         ? [{ type: "text", text: userContent }, { type: "image_url", image_url: { url: imageDataUrl } }]
@@ -69,48 +95,71 @@ export default async function handler(req, res) {
           temperature: 0.2,
           max_completion_tokens: 4096,
           ...(imageDataUrl ? {} : { reasoning_effort: "low" }),
-          messages: [{ role: "system", content: system }, { role: "user", content: requestContent }]
+          messages: [{ role: "system", content: mode === "interactive" ? interactiveSystem : useProgrammingPrompt ? programmingSystem : normalSystem }, { role: "user", content: requestContent }]
         })
       });
       if (!response.ok) {
         const details = await response.text().catch(() => "");
         throw new Error("Groq HTTP " + response.status + ": " + details.slice(0, 500));
       }
-
       const payload = await response.json();
       const choice = payload?.choices?.[0] || {};
-      const messageContent = typeof choice?.message?.content === "string" ? choice.message.content : "";
-      const finishReason = choice?.finish_reason ?? null;
+      messageContent = typeof choice?.message?.content === "string" ? choice.message.content : "";
+      finishReason = choice?.finish_reason ?? null;
       console.log("[Study Material] Raw Groq message.content (attempt " + attempt + "):", messageContent);
       console.log("[Study Material] Groq finish_reason (attempt " + attempt + "):", finishReason);
+    } catch (error) {
+      console.error("[Study Material] Groq call failed (attempt " + attempt + "):", error instanceof Error ? error.message : error);
+      if (mode === "interactive" || useProgrammingPrompt) {
+        console.error("[Study Material] Falling back to the normal document generation path.");
+        mode = "document";
+        useProgrammingPrompt = false;
+      }
+      continue;
+    }
 
+    try {
       if (!messageContent.trim() || finishReason === "length" || messageContent.trim().length < 20) {
         throw new Error("Groq returned empty or incomplete study material (finish_reason: " + String(finishReason) + ").");
       }
+    } catch (error) {
+      console.error("[Study Material] Response validation failed (attempt " + attempt + "):", error instanceof Error ? error.message : error);
+      if (mode === "interactive" || useProgrammingPrompt) {
+        console.error("[Study Material] Falling back to the normal document generation path.");
+        mode = "document";
+        useProgrammingPrompt = false;
+      }
+      continue;
+    }
 
-      const markdown = messageContent.trim();
-      if (isInteractiveRequest) {
-        const html = prepareInteractiveHtml(markdown);
+    try {
+      const output = messageContent.trim();
+      if (mode === "interactive") {
+        const html = prepareInteractiveHtml(output);
         const bodyMatch = html.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i);
         if (!html || !bodyMatch || !bodyMatch[1].trim()) {
-          throw new Error("Groq returned empty or incomplete interactive HTML.");
-        }
+          throw new Error("Interactive HTML did not contain a non-empty body element.");
         }
         const title = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.replace(/<[^>]+>/g, "").trim()
           || instruction.slice(0, 120) || "Interactive Study Material";
         return res.status(200).json({ title, html });
       }
-      const document = markdownToTipTap(markdown, attachedFileName);
+
+      const document = markdownToTipTap(output, attachedFileName);
       const bodyText = extractText(document);
       if (!document.content?.length || bodyText.trim().length < 20) {
         throw new Error("Generated study material was empty after Markdown conversion.");
       }
-
-      const firstHeading = markdown.match(/^#\s+(.+)$/m)?.[1]?.trim();
+      const firstHeading = output.match(/^#\s+(.+)$/m)?.[1]?.trim();
       const title = (firstHeading || instruction || sourceName || "Study Material").replace(/^#+\s*/, "").slice(0, 120);
       return res.status(200).json({ title, document });
     } catch (error) {
-      console.error("[Study Material] Generation attempt " + attempt + " failed:", error instanceof Error ? error.message : error);
+      console.error("[Study Material] Conversion failed (attempt " + attempt + "):", error instanceof Error ? error.message : error);
+      if (mode === "interactive" || useProgrammingPrompt) {
+        console.error("[Study Material] Falling back to the normal document generation path.");
+        mode = "document";
+        useProgrammingPrompt = false;
+      }
     }
   }
 
