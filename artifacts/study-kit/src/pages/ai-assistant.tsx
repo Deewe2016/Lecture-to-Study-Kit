@@ -689,6 +689,28 @@ export default function AiAssistantPage() {
     }
   };
 
+  const saveGeneratedDocument = async (payload: any, instruction: string) => {
+    if (!payload?.document || payload.document.type !== 'doc') throw new Error('Generation failed. Please try again.');
+    setCreateProgress('Saving your document…');
+    const title = String(payload.title || instruction || 'Study Material').slice(0, 120);
+    const documentContent = { ...payload.document, attrs: { ...(payload.document.attrs || {}), sourceFileId: sourceFileId || null, sourceFileName: sourceName || null, sourceUrl: sourceUrl || null } };
+    const rootResponse = await authenticatedFetch(SUPABASE_URL + '/rest/v1/folders?select=id&owner_id=eq.' + encodeURIComponent(user!.id) + '&parent_folder_id=is.null&name=eq.My%20Files&limit=1', { headers: { apikey: SUPABASE_ANON_KEY } });
+    let roots = await rootResponse.json().catch(() => []);
+    if (!rootResponse.ok) throw new Error('Generation failed. Please try again.');
+    let folderId = roots?.[0]?.id;
+    if (!folderId) {
+      const createRoot = await authenticatedFetch(SUPABASE_URL + '/rest/v1/folders?select=id', { method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation' }, body: JSON.stringify({ name: 'My Files', owner_id: user!.id, parent_folder_id: null }) });
+      roots = await createRoot.json().catch(() => []);
+      if (!createRoot.ok || !roots?.[0]?.id) throw new Error('Generation failed. Please try again.');
+      folderId = roots[0].id;
+    }
+    const created = await authenticatedFetch(SUPABASE_URL + '/rest/v1/documents?select=id', { method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation' }, body: JSON.stringify({ title, content: documentContent, owner_id: user!.id, folder_id: folderId }) });
+    const rows = await created.json().catch(() => []);
+    if (!created.ok || !rows?.[0]?.id) throw new Error('Generation failed. Please try again.');
+    await createAssistantSession('create', title, { file_name: sourceName || null, result: { createPrompt: instruction, createdDocumentId: rows[0].id, createdTitle: title, sourceText, sourceImageDataUrl, annotationContext }, chat_messages: [] });
+    window.location.assign('/document/' + rows[0].id);
+  };
+
   const createStudyMaterial = async () => {
     const instruction = createPrompt.trim();
     const material = sourceText.trim();
@@ -705,9 +727,14 @@ export default function AiAssistantPage() {
         setCreateProgress('Building your interactive activity…');
         const response = await fetch('/api/generate-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction, source: combined, sourceName, sourceFileId, sourceUrl, imageDataUrl: sourceImageDataUrl || undefined, profile: { age: user.age ?? null, grade: user.grade || 'Not provided' } }) });
         const payload = await response.json().catch(() => null);
+        if (!response.ok) throw new Error('Generation failed. Please try again.');
+        if (payload?.document?.type === 'doc') {
+          await saveGeneratedDocument(payload, instruction);
+          return;
+        }
         const html = typeof payload?.html === 'string' ? payload.html : '';
         const bodyMatch = html.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i);
-        if (!response.ok || !bodyMatch || !bodyMatch[1].trim()) throw new Error('Generation failed. Please try again.');
+        if (!bodyMatch || !bodyMatch[1].trim()) throw new Error('Generation failed. Please try again.');
         const interactiveTitle = String(payload.title || instruction || 'Interactive Study Material').slice(0, 120);
         setGeneratedInteractiveHtml(html);
         setGeneratedInteractiveTitle(interactiveTitle);
@@ -753,18 +780,7 @@ export default function AiAssistantPage() {
       setCreateProgress('Writing and checking your document…');
       const response = await fetch('/api/generate-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction: instruction || 'Create a clear study guide from the supplied source material.', source: combined, sourceName, sourceFileId, sourceUrl, imageDataUrl: sourceImageDataUrl || undefined, profile: { age: user.age ?? null, grade: user.grade || 'Not provided' } }) });
       const payload = await response.json().catch(() => null);
-      if (!response.ok || !payload?.document || payload.document.type !== 'doc') throw new Error('Generation failed. Please try again.');
-      setCreateProgress('Saving your document…');
-      const title = String(payload.title || instruction || 'Study Material').slice(0, 120);
-      const documentContent = { ...payload.document, attrs: { ...(payload.document.attrs || {}), sourceFileId: sourceFileId || null, sourceFileName: sourceName || null, sourceUrl: sourceUrl || null } };
-      const rootResponse = await authenticatedFetch(SUPABASE_URL + '/rest/v1/folders?select=id&owner_id=eq.' + encodeURIComponent(user.id) + '&parent_folder_id=is.null&name=eq.My%20Files&limit=1', { headers: { apikey: SUPABASE_ANON_KEY } });
-      let roots = await rootResponse.json().catch(() => []); if (!rootResponse.ok) throw new Error('Generation failed. Please try again.');
-      let folderId = roots?.[0]?.id;
-      if (!folderId) { const createRoot = await authenticatedFetch(SUPABASE_URL + '/rest/v1/folders?select=id', { method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation' }, body: JSON.stringify({ name: 'My Files', owner_id: user.id, parent_folder_id: null }) }); roots = await createRoot.json().catch(() => []); if (!createRoot.ok || !roots?.[0]?.id) throw new Error('Generation failed. Please try again.'); folderId = roots[0].id; }
-      const created = await authenticatedFetch(SUPABASE_URL + '/rest/v1/documents?select=id', { method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation' }, body: JSON.stringify({ title, content: documentContent, owner_id: user.id, folder_id: folderId }) });
-      const rows = await created.json().catch(() => []); if (!created.ok || !rows?.[0]?.id) throw new Error('Generation failed. Please try again.');
-      await createAssistantSession('create', title, { file_name: sourceName || null, result: { createPrompt: instruction, createdDocumentId: rows[0].id, createdTitle: title, sourceText, sourceImageDataUrl, annotationContext }, chat_messages: [] });
-      window.location.assign('/document/' + rows[0].id);
+      await saveGeneratedDocument(payload, instruction);
     } catch { setCreateError('Generation failed. Please try again.'); setCreateProgress(''); }
     finally { setCreateBusy(false); }
   };
