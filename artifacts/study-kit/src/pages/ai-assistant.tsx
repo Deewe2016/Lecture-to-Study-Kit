@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useRef, useState } from 'react';
 import { Link } from 'wouter';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { FileText, FolderOpen, Loader2, Maximize2, MessageCircle, Minimize2, Save, Send, Upload, X } from 'lucide-react';
+import { FileText, FolderOpen, Loader2, Maximize2, MessageCircle, Minimize2, MoreHorizontal, Pencil, Plus, Save, Send, Trash2, Upload, X } from 'lucide-react';
 import { authenticatedFetch, getAccessToken, getStoredUser } from '@/lib/auth';
 import { Marked } from 'marked';
 import { saveKit, type StoredKit } from '@/lib/kit-store';
@@ -16,6 +16,7 @@ type Rubric = { title: string; assignmentSummary: string; categories: RubricCate
 type GradeCategory = { name: string; score: number; maxScore: number; feedback: string; status: string; hint?: string };
 type GradeResult = { score: number; grade: string; summary: string; categories: GradeCategory[]; strengths: string[]; nextSteps: string[]; targetedHints: string[] };
 type ChatMessage = { role: 'user' | 'assistant'; content: string };
+type AssistantSession = { id: string; user_id: string; title: string; type: 'grade' | 'create'; file_name: string | null; rubric: Rubric | null; result: Record<string, any> | null; chat_messages: ChatMessage[]; created_at: string; updated_at: string };
 type AnnotationScene = { elements?: Array<Record<string, any>> };
 type AnnotationRow = { data?: { pages?: Record<string, AnnotationScene> } | null };
 
@@ -352,6 +353,126 @@ export default function AiAssistantPage() {
   const [generatedInteractiveTitle, setGeneratedInteractiveTitle] = useState('');
   const [showInteractiveCode, setShowInteractiveCode] = useState(false);
   const [interactiveSaving, setInteractiveSaving] = useState(false);
+  const [sessions, setSessions] = useState<AssistantSession[]>([]);
+  const [activeSessionId, setActiveSessionId] = useState('');
+  const [sessionTitle, setSessionTitle] = useState('');
+  const [sessionMenuId, setSessionMenuId] = useState('');
+  const [sessionSaveStatus, setSessionSaveStatus] = useState<'saved' | 'saving' | 'error' | ''>('');
+  const [sessionLoading, setSessionLoading] = useState(false);
+
+  const sessionHeaders = () => ({ apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json' });
+  const sessionUrl = SUPABASE_URL + '/rest/v1/assistant_sessions';
+  const sessionPayload = () => ({
+    title: sessionTitle || (sourceName ? sourceName + ' - ' + new Date().toLocaleDateString() : 'Assistant session'),
+    type: assistantTab === 'create' ? 'create' : 'grade',
+    file_name: sourceName || null,
+    rubric,
+    result: { gradeResult, gradeCompletedAt, sourceText, sourceImageDataUrl, annotationContext, sourceFileId, sourceUrl, reportAssignmentName, createPrompt, generatedInteractiveHtml, generatedInteractiveTitle },
+    chat_messages: chatMessages,
+  });
+  const refreshSessions = async () => {
+    if (!user?.id) return [];
+    const response = await authenticatedFetch(sessionUrl + '?select=*&user_id=eq.' + encodeURIComponent(user.id) + '&order=updated_at.desc', { headers: { apikey: SUPABASE_ANON_KEY } });
+    const rows = await response.json().catch(() => []);
+    if (!response.ok || !Array.isArray(rows)) throw new Error('Could not load Assistant history.');
+    setSessions(rows as AssistantSession[]);
+    return rows as AssistantSession[];
+  };
+  const createAssistantSession = async (type: 'grade' | 'create', title: string, patch: Record<string, unknown> = {}) => {
+    if (!user?.id) throw new Error('Please sign in to save Assistant history.');
+    setSessionSaveStatus('saving');
+    const response = await authenticatedFetch(sessionUrl + '?select=*', { method: 'POST', headers: { ...sessionHeaders(), Prefer: 'return=representation' }, body: JSON.stringify({ ...sessionPayload(), ...patch, user_id: user.id, type, title }) });
+    const rows = await response.json().catch(() => []);
+    if (!response.ok || !rows?.[0]?.id) { setSessionSaveStatus('error'); throw new Error('Could not save this Assistant session.'); }
+    const created = rows[0] as AssistantSession;
+    setActiveSessionId(created.id); setSessionTitle(created.title);
+    setSessions(previous => [created, ...previous.filter(item => item.id !== created.id)]);
+    localStorage.setItem('flexus-last-assistant-session-' + user.id, created.id);
+    setSessionSaveStatus('saved');
+    return created;
+  };
+  const openSession = async (session: AssistantSession) => {
+    setSessionLoading(true); setError(''); setActiveSessionId(session.id); setSessionTitle(session.title); setAssistantTab(session.type);
+    const result = session.result || {};
+    setSourceName(session.file_name || ''); setSourceText(String(result.sourceText || '')); setSourceImageDataUrl(String(result.sourceImageDataUrl || ''));
+    setAnnotationContext(String(result.annotationContext || '')); setSourceFileId(String(result.sourceFileId || '')); setSourceUrl(String(result.sourceUrl || ''));
+    setRubric(session.rubric || null); setGradeResult((result.gradeResult || null) as GradeResult | null); setGradeCompletedAt(String(result.gradeCompletedAt || ''));
+    setReportAssignmentName(String(result.reportAssignmentName || '')); setCreatePrompt(String(result.createPrompt || ''));
+    setGeneratedInteractiveHtml(String(result.generatedInteractiveHtml || '')); setGeneratedInteractiveTitle(String(result.generatedInteractiveTitle || ''));
+    setChatMessages(Array.isArray(session.chat_messages) ? session.chat_messages : []); setChatInput('');
+    setNotice(''); setSessionSaveStatus('saved'); setAskPanelOpen(Boolean(session.chat_messages?.length));
+    localStorage.setItem('flexus-last-assistant-session-' + session.user_id, session.id);
+    setSessionLoading(false);
+  };
+  const startNewSession = () => {
+    setActiveSessionId(''); setSessionTitle(''); setSessionMenuId('');
+    setSourceText(''); setSourceImageDataUrl(''); setSourceName(''); setSourceFileId(''); setSourceUrl(''); setAnnotationContext('');
+    setRubric(null); setGradeResult(null); setGradeCompletedAt(''); setReportAssignmentName(''); setChatMessages([]); setChatInput('');
+    setCreatePrompt(''); setGeneratedInteractiveHtml(''); setGeneratedInteractiveTitle(''); setError(''); setNotice(''); setSessionSaveStatus('');
+    setAssistantTab('grade');
+  };
+  const renameSession = async (session: AssistantSession) => {
+    const next = window.prompt('Rename session', session.title)?.trim();
+    if (!next || next === session.title) return;
+    const response = await authenticatedFetch(sessionUrl + '?id=eq.' + encodeURIComponent(session.id) + '&user_id=eq.' + encodeURIComponent(user?.id || ''), { method: 'PATCH', headers: sessionHeaders(), body: JSON.stringify({ title: next }) });
+    if (!response.ok) { setSessionSaveStatus('error'); return; }
+    setSessions(previous => previous.map(item => item.id === session.id ? { ...item, title: next } : item));
+    if (activeSessionId === session.id) setSessionTitle(next);
+    setSessionMenuId('');
+  };
+  const deleteSession = async (session: AssistantSession) => {
+    if (!window.confirm('Delete this Assistant session?')) return;
+    const response = await authenticatedFetch(sessionUrl + '?id=eq.' + encodeURIComponent(session.id) + '&user_id=eq.' + encodeURIComponent(user?.id || ''), { method: 'DELETE', headers: { apikey: SUPABASE_ANON_KEY } });
+    if (!response.ok) { setSessionSaveStatus('error'); return; }
+    setSessions(previous => previous.filter(item => item.id !== session.id));
+    if (activeSessionId === session.id) startNewSession();
+    setSessionMenuId('');
+  };
+  const addSessionToFiles = async (session: AssistantSession) => {
+    if (session.type !== 'grade' || !session.rubric || !session.result?.gradeResult || !user?.id) return;
+    const result = session.result;
+    const report = { type: 'grade-report', sessionId: session.id, assignmentName: session.title, sourceFileName: session.file_name || '', sourceFileId: result.sourceFileId || '', sourceUrl: result.sourceUrl || '', sourceFileContent: result.sourceText || '', annotations: result.annotationContext || '', rubric: session.rubric, grade: result.gradeResult, feedback: { summary: result.gradeResult.summary, categories: result.gradeResult.categories, strengths: result.gradeResult.strengths, nextSteps: result.gradeResult.nextSteps }, hints: result.gradeResult.targetedHints || [], gradedAt: result.gradeCompletedAt || session.updated_at };
+    const name = session.title + ' - Grade Report.json'; const file = new File([JSON.stringify(report, null, 2)], name, { type: 'application/json' });
+    try {
+      const rootResponse = await authenticatedFetch(SUPABASE_URL + '/rest/v1/folders?select=id&owner_id=eq.' + encodeURIComponent(user.id) + '&parent_folder_id=is.null&name=eq.My%20Files&limit=1', { headers: { apikey: SUPABASE_ANON_KEY } });
+      let roots = await rootResponse.json().catch(() => []); if (!rootResponse.ok) throw new Error('Could not find your My Files folder.');
+      let folderId = roots?.[0]?.id;
+      if (!folderId) { const createdRoot = await authenticatedFetch(SUPABASE_URL + '/rest/v1/folders?select=id', { method: 'POST', headers: { ...sessionHeaders(), Prefer: 'return=representation' }, body: JSON.stringify({ name: 'My Files', owner_id: user.id, parent_folder_id: null }) }); roots = await createdRoot.json().catch(() => []); if (!createdRoot.ok || !roots?.[0]?.id) throw new Error('Could not create your My Files folder.'); folderId = roots[0].id; }
+      const storagePath = user.id + '/' + folderId + '/' + Date.now() + '-' + name.replace(/[^a-zA-Z0-9._-]+/g, '_');
+      const upload = await authenticatedFetch(SUPABASE_URL + '/storage/v1/object/user-files/' + storagePath.split('/').map(encodeURIComponent).join('/'), { method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'x-upsert': 'false' }, body: file });
+      if (!upload.ok) throw new Error('Could not add the Grade Report to Files.');
+      const fileType = 'application/vnd.flexus.grade-report+json;score=' + encodeURIComponent(String(result.gradeResult.score)) + ';grade=' + encodeURIComponent(String(result.gradeResult.grade)) + ';graded-at=' + encodeURIComponent(String(result.gradeCompletedAt || session.updated_at)) + ';session-id=' + encodeURIComponent(session.id);
+      const row = await authenticatedFetch(SUPABASE_URL + '/rest/v1/files', { method: 'POST', headers: sessionHeaders(), body: JSON.stringify({ name, folder_id: folderId, owner_id: user.id, storage_path: storagePath, size: file.size, type: fileType }) });
+      if (!row.ok) throw new Error('The report uploaded, but its Files card could not be created.');
+      setNotice('Grade Report added to Files.');
+    } catch (e) { setSessionSaveStatus('error'); setError(e instanceof Error ? e.message : 'Could not add this Grade Report to Files.'); }
+    setSessionMenuId('');
+  };
+  useEffect(() => {
+    if (!user?.id) return;
+    let active = true;
+    void refreshSessions().then(rows => {
+      if (!active || !rows.length) return;
+      const requested = new URLSearchParams(window.location.search).get('sessionId');
+      const lastId = requested || localStorage.getItem('flexus-last-assistant-session-' + user.id);
+      const last = rows.find(item => item.id === lastId) || rows[0];
+      if (last && !new URLSearchParams(window.location.search).get('gradeReportId')) void openSession(last);
+    }).catch(() => { if (active) setSessionSaveStatus('error'); });
+    return () => { active = false; };
+  }, [user?.id]);
+  useEffect(() => {
+    if (!activeSessionId || !user?.id || sessionLoading) return;
+    setSessionSaveStatus('saving');
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await authenticatedFetch(sessionUrl + '?id=eq.' + encodeURIComponent(activeSessionId) + '&user_id=eq.' + encodeURIComponent(user.id), { method: 'PATCH', headers: sessionHeaders(), body: JSON.stringify(sessionPayload()) });
+        if (!response.ok) throw new Error('Could not save this Assistant session.');
+        setSessionSaveStatus('saved');
+        setSessions(previous => previous.map(item => item.id === activeSessionId ? { ...item, ...sessionPayload(), updated_at: new Date().toISOString() } : item).sort((a, b) => b.updated_at.localeCompare(a.updated_at)));
+      } catch { setSessionSaveStatus('error'); }
+    }, 650);
+    return () => window.clearTimeout(timer);
+  }, [activeSessionId, sessionTitle, assistantTab, sourceName, sourceText, sourceImageDataUrl, annotationContext, sourceFileId, sourceUrl, rubric, gradeResult, gradeCompletedAt, reportAssignmentName, chatMessages, createPrompt, generatedInteractiveHtml, generatedInteractiveTitle, sessionLoading]);
 
   const apiRequest = async (action: string, payload: Record<string, unknown>) => {
     const requestBody = { action, ...payload };
@@ -539,7 +660,9 @@ export default function AiAssistantPage() {
         fileName: sourceName,
         profile: { age: user.age ?? null, grade: user.grade || 'Not provided' },
       });
-      setRubric(data.rubric as Rubric);
+      const nextRubric = data.rubric as Rubric;
+      setRubric(nextRubric);
+      await createAssistantSession('grade', sourceName + ' - ' + new Date().toLocaleDateString(), { rubric: nextRubric, file_name: sourceName, result: { gradeResult: null, gradeCompletedAt: '', sourceText, sourceImageDataUrl, annotationContext, sourceFileId, sourceUrl, reportAssignmentName: '' }, chat_messages: [] });
       setNotice('Rubric ready. Review it, then select Grade This when you are ready.');
       return true;
     } catch (e) {
@@ -697,6 +820,7 @@ export default function AiAssistantPage() {
         if (!Array.isArray(existing)) throw new Error('Generation failed. Please try again.');
         localStorage.setItem('lecture-study-kits', JSON.stringify([kit, ...existing.filter((item: any) => item?.id !== kit.id)]));
         await saveKit(kit);
+        await createAssistantSession('create', title, { file_name: sourceName || null, result: { createPrompt: instruction, createdKitId: kit.id, createdTitle: title, sourceText, sourceImageDataUrl, annotationContext }, chat_messages: [] });
         setNotice(kind === 'flashcards' ? 'Flashcards saved to Files.' : 'Quiz saved to Files.');
         window.location.assign('/kit/' + kit.id); return;
       }
@@ -713,6 +837,7 @@ export default function AiAssistantPage() {
       if (!folderId) { const createRoot = await authenticatedFetch(SUPABASE_URL + '/rest/v1/folders?select=id', { method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation' }, body: JSON.stringify({ name: 'My Files', owner_id: user.id, parent_folder_id: null }) }); roots = await createRoot.json().catch(() => []); if (!createRoot.ok || !roots?.[0]?.id) throw new Error('Generation failed. Please try again.'); folderId = roots[0].id; }
       const created = await authenticatedFetch(SUPABASE_URL + '/rest/v1/documents?select=id', { method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation' }, body: JSON.stringify({ title, content: documentContent, owner_id: user.id, folder_id: folderId }) });
       const rows = await created.json().catch(() => []); if (!created.ok || !rows?.[0]?.id) throw new Error('Generation failed. Please try again.');
+      await createAssistantSession('create', title, { file_name: sourceName || null, result: { createPrompt: instruction, createdDocumentId: rows[0].id, createdTitle: title, sourceText, sourceImageDataUrl, annotationContext }, chat_messages: [] });
       window.location.assign('/document/' + rows[0].id);
     } catch { setCreateError('Generation failed. Please try again.'); setCreateProgress(''); }
     finally { setCreateBusy(false); }
@@ -811,6 +936,14 @@ export default function AiAssistantPage() {
         const rows = await rowResponse.json().catch(() => []);
         if (!rowResponse.ok || !rows?.[0]) throw new Error('Could not find this Grade Report in your Files.');
         const file = rows[0] as FileRow;
+        const linkedSessionId = new URLSearchParams(window.location.search).get('sessionId');
+        if (linkedSessionId) {
+          const sessionResponse = await authenticatedFetch(sessionUrl + '?select=*&id=eq.' + encodeURIComponent(linkedSessionId) + '&user_id=eq.' + encodeURIComponent(user.id) + '&limit=1', { headers: { apikey: SUPABASE_ANON_KEY } });
+          const sessionRows = await sessionResponse.json().catch(() => []);
+          if (!sessionResponse.ok || !sessionRows?.[0]) throw new Error('Could not find the linked Assistant session.');
+          if (active) await openSession(sessionRows[0] as AssistantSession);
+          return;
+        }
         const signedResponse = await authenticatedFetch(
           SUPABASE_URL + '/storage/v1/object/sign/user-files/' + file.storage_path.split('/').map(encodeURIComponent).join('/'),
           { method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ expiresIn: 600 }) },
@@ -870,7 +1003,16 @@ export default function AiAssistantPage() {
       </header>
       {(!user?.age || !user?.grade) && <div className="mb-4 rounded-lg border border-border bg-secondary/40 px-4 py-3 text-sm text-muted-foreground">Set your age and grade in Settings so rubrics and feedback can be calibrated to your level.{' '}<Link href="/settings" className="font-medium text-foreground underline underline-offset-4 hover:opacity-80">Go to Settings</Link></div>}
 
-      <div className={`grid flex-1 items-start gap-5 ${askPanelOpen ? 'lg:grid-cols-[minmax(0,1fr)_minmax(300px,360px)]' : 'grid-cols-1'}`}>
+      <div className={`grid flex-1 items-start gap-5 ${askPanelOpen ? 'lg:grid-cols-[250px_minmax(0,1fr)_minmax(300px,360px)]' : 'lg:grid-cols-[250px_minmax(0,1fr)]'}`}>
+        <aside className="sticky top-4 max-h-[calc(100dvh-2rem)] min-h-[320px] overflow-y-auto rounded-xl border border-border bg-card p-3">
+          <button type="button" onClick={startNewSession} className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-foreground"><Plus size={15}/> New session</button>
+          <div className="mt-4 flex items-center justify-between px-1"><h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">History</h2><span className="text-[10px] text-muted-foreground">{sessions.length}</span></div>
+          <div className="mt-2 space-y-1">{sessions.map(session => <div key={session.id} className={`relative rounded-lg ${activeSessionId === session.id ? 'bg-secondary' : 'hover:bg-secondary/70'}`}>
+            <button type="button" onClick={() => void openSession(session)} className="w-full min-w-0 px-3 py-2.5 pr-9 text-left"><span className="block truncate text-xs font-medium">{session.title}</span><span className="mt-1 flex items-center gap-2 text-[10px] text-muted-foreground"><span className="rounded border border-border px-1.5 py-0.5">{session.type === 'grade' ? 'Grade' : 'Create'}</span>{session.type === 'grade' && typeof session.result?.gradeResult?.score === 'number' ? <span>{session.result.gradeResult.score}%</span> : null}<span>{new Date(session.updated_at).toLocaleDateString()}</span></span></button>
+            <button type="button" onClick={() => setSessionMenuId(sessionMenuId === session.id ? '' : session.id)} aria-label="Session options" className="absolute right-1 top-2 rounded-md p-1.5 text-muted-foreground hover:bg-background"><MoreHorizontal size={15}/></button>
+            {sessionMenuId === session.id && <div className="absolute right-2 top-9 z-30 w-40 rounded-lg border border-border bg-card p-1 shadow-xl"><button type="button" onClick={() => void renameSession(session)} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><Pencil size={13}/> Rename</button>{session.type === 'grade' && <button type="button" onClick={() => void addSessionToFiles(session)} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><FileText size={13}/> Add to Files</button>}<button type="button" onClick={() => void deleteSession(session)} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs text-red-300 hover:bg-secondary"><Trash2 size={13}/> Delete</button></div>}
+          </div>)}{!sessions.length && <p className="px-2 py-4 text-xs leading-5 text-muted-foreground">Your saved Assistant sessions will appear here.</p>}</div>
+        </aside>
         <section className="min-w-0 space-y-5">
           <div className="flex gap-2 border-b border-border pb-2">
             <button type="button" onClick={() => setAssistantTab('grade')} aria-pressed={assistantTab === 'grade'} className={assistantTab === 'grade' ? 'rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground' : 'rounded-lg px-4 py-2 text-sm font-semibold text-muted-foreground hover:bg-secondary'}>Grade</button>
@@ -988,7 +1130,6 @@ export default function AiAssistantPage() {
             </section>)}</div>
             <div className="mt-5 flex flex-wrap items-center gap-3">
               <button type="button" onClick={() => void gradeThis()} disabled={busy} className="focus-ring inline-flex h-12 items-center justify-center rounded-lg bg-primary px-7 text-base font-semibold text-primary-foreground shadow-sm disabled:opacity-50">{busy ? 'Grading…' : 'Grade This'}</button>
-              <button type="button" onClick={() => void saveToFiles('rubric')} disabled={saving !== null} className="focus-ring inline-flex h-10 items-center gap-2 rounded-lg border border-border px-4 text-sm font-medium hover:bg-secondary disabled:opacity-50"><Save size={15} /> {saving === 'rubric' ? 'Saving…' : 'Save Rubric to Files'}</button>
             </div>
           </article>}
 
@@ -1012,12 +1153,12 @@ export default function AiAssistantPage() {
               <p className="mt-1 text-sm leading-6 text-muted-foreground">These hints guide your thinking without giving away complete answers.</p>
               {gradeResult.targetedHints?.length ? <ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-6">{gradeResult.targetedHints.map((hint, index) => <li key={index}>{hint}</li>)}</ul> : <p className="mt-3 text-sm text-muted-foreground">No targeted hints were returned for this result.</p>}
             </section>}
-            <button type="button" onClick={() => void saveToFiles('grade')} disabled={saving !== null} className="focus-ring mt-5 inline-flex h-10 items-center gap-2 rounded-lg border border-border px-4 text-sm font-medium hover:bg-secondary disabled:opacity-50"><Save size={15} /> {saving === 'grade' ? 'Saving…' : 'Save Grade Report'}</button>
           </article>}
 
           {(busy || chatBusy) && <p className="text-sm text-muted-foreground">{busy ? 'Working on your assignment…' : 'Thinking…'}</p>}
           {error && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
           {notice && <p role="status" className="text-xs text-muted-foreground">{notice}</p>}
+          {sessionSaveStatus && <p role="status" className={sessionSaveStatus === 'error' ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>{sessionSaveStatus === 'error' ? 'Could not save' : sessionSaveStatus === 'saving' ? 'Saving…' : 'Saved'}</p>}
           {!sourceName && !gradeResult && <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">Your grading workspace will appear here after you add an assignment.</p>}
           </>)}
         </section>
