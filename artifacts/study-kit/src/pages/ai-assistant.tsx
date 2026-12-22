@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useRef, useState } from 'react';
 import { Link } from 'wouter';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { FileText, FolderOpen, Loader2, Maximize2, MessageCircle, Minimize2, MoreHorizontal, Pencil, Plus, Save, Send, Trash2, Upload, X } from 'lucide-react';
+import { FileText, FolderOpen, Loader2, Maximize2, MessageCircle, Minimize2, MoreHorizontal, Pencil, Plus, Send, Trash2, Upload, X } from 'lucide-react';
 import { authenticatedFetch, getAccessToken, getStoredUser } from '@/lib/auth';
 import { Marked } from 'marked';
 import { saveKit, type StoredKit } from '@/lib/kit-store';
@@ -333,7 +333,6 @@ export default function AiAssistantPage() {
   const [libraryItems, setLibraryItems] = useState<LibraryItem[]>([]);
   const [loadingLibrary, setLoadingLibrary] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [saving, setSaving] = useState<'rubric' | 'grade' | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [rubric, setRubric] = useState<Rubric | null>(null);
@@ -670,81 +669,6 @@ export default function AiAssistantPage() {
       return false;
     } finally {
       setBusy(false);
-    }
-  };
-
-  const saveToFiles = async (kind: 'rubric' | 'grade') => {
-    if (!user || !rubric) return;
-    if (kind === 'grade' && !gradeResult) return;
-    const assignmentName = kind === 'grade'
-      ? window.prompt('Name this assignment', reportAssignmentName || sourceName.replace(/\.[^.]+$/, '').trim())?.trim()
-      : '';
-    if (kind === 'grade' && !assignmentName) return;
-    const gradedAt = gradeCompletedAt || new Date().toISOString();
-    const report = kind === 'grade' ? {
-      type: 'grade-report',
-      assignmentName,
-      sourceFileName: sourceName,
-      sourceFileId,
-      sourceUrl,
-      sourceFileContent: sourceText,
-      annotations: annotationContext,
-      rubric,
-      grade: gradeResult,
-      feedback: { summary: gradeResult!.summary, categories: gradeResult!.categories, strengths: gradeResult!.strengths, nextSteps: gradeResult!.nextSteps },
-      hints: gradeResult!.targetedHints || [],
-      gradedAt,
-    } : null;
-    const payload = kind === 'rubric' ? rubric : report;
-    const name = kind === 'rubric' ? sourceName.replace(/\.[^.]+$/, '') + ' - Rubric.json' : assignmentName + ' - Grade Report.json';
-    const gradeType = kind === 'grade'
-      ? 'application/vnd.flexus.grade-report+json;score=' + encodeURIComponent(String(gradeResult!.score)) + ';grade=' + encodeURIComponent(gradeResult!.grade) + ';graded-at=' + encodeURIComponent(gradedAt)
-      : 'application/json';
-    const file = new File([JSON.stringify(payload, null, 2)], name, { type: 'application/json' });
-    setSaving(kind);
-    setError('');
-    setNotice('');
-    let storagePath = '';
-    try {
-      const rootResponse = await authenticatedFetch(
-        SUPABASE_URL + '/rest/v1/folders?select=id&owner_id=eq.' + encodeURIComponent(user.id) + '&parent_folder_id=is.null&name=eq.My%20Files&limit=1',
-        { headers: { apikey: SUPABASE_ANON_KEY } },
-      );
-      let roots = await rootResponse.json().catch(() => []);
-      if (!rootResponse.ok) throw new Error('Could not find your My Files folder.');
-      let folderId = roots?.[0]?.id;
-      if (!folderId) {
-        const createRoot = await authenticatedFetch(SUPABASE_URL + '/rest/v1/folders?select=id', {
-          method: 'POST',
-          headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation' },
-          body: JSON.stringify({ name: 'My Files', owner_id: user.id, parent_folder_id: null }),
-        });
-        roots = await createRoot.json().catch(() => []);
-        if (!createRoot.ok || !roots?.[0]?.id) throw new Error('Could not create your My Files folder.');
-        folderId = roots[0].id;
-      }
-      storagePath = user.id + '/' + folderId + '/' + Date.now() + '-' + name.replace(/[^a-zA-Z0-9._-]+/g, '_');
-      const upload = await authenticatedFetch(SUPABASE_URL + '/storage/v1/object/user-files/' + storagePath.split('/').map(encodeURIComponent).join('/'), {
-        method: 'POST',
-        headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'x-upsert': 'false' },
-        body: file,
-      });
-      if (!upload.ok) throw new Error('Could not upload the saved result to Files.');
-      const createRow = await authenticatedFetch(SUPABASE_URL + '/rest/v1/files?select=id', {
-        method: 'POST',
-        headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation' },
-        body: JSON.stringify({ name, folder_id: folderId, owner_id: user.id, storage_path: storagePath, size: file.size, type: gradeType }),
-      });
-      if (!createRow.ok) throw new Error('The result uploaded, but its Files card could not be created.');
-      if (kind === 'grade') setReportAssignmentName(assignmentName);
-      setNotice(kind === 'rubric' ? 'Rubric saved to your Files page.' : 'Grade Report saved to Files');
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not save to Files.');
-      if (storagePath) {
-        await authenticatedFetch(SUPABASE_URL + '/storage/v1/object/user-files/' + storagePath.split('/').map(encodeURIComponent).join('/'), { method: 'DELETE', headers: { apikey: SUPABASE_ANON_KEY } }).catch(() => undefined);
-      }
-    } finally {
-      setSaving(null);
     }
   };
 
