@@ -1545,7 +1545,9 @@ export default function FilesPage() {
 
   const openFile = async (file: FileRow, annotating = false) => {
     if (isGradeReport(file)) {
-      window.location.assign('/assistant?gradeReportId=' + encodeURIComponent(file.id));
+      const metadata = gradeReportMetadata(file.type);
+      const sessionQuery = metadata['session-id'] ? '&sessionId=' + encodeURIComponent(metadata['session-id']) : '';
+      window.location.assign('/assistant?gradeReportId=' + encodeURIComponent(file.id) + sessionQuery);
       return;
     }
     try {
