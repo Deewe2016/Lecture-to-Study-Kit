@@ -784,8 +784,10 @@ export default function AiAssistantPage() {
         const html = typeof payload?.html === 'string' ? payload.html : '';
         const bodyMatch = html.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i);
         if (!response.ok || !bodyMatch || !bodyMatch[1].trim()) throw new Error('Generation failed. Please try again.');
+        const interactiveTitle = String(payload.title || instruction || 'Interactive Study Material').slice(0, 120);
         setGeneratedInteractiveHtml(html);
-        setGeneratedInteractiveTitle(String(payload.title || instruction || 'Interactive Study Material').slice(0, 120));
+        setGeneratedInteractiveTitle(interactiveTitle);
+        await createAssistantSession('create', interactiveTitle, { file_name: sourceName || null, result: { createPrompt: instruction, generatedInteractiveHtml: html, generatedInteractiveTitle: interactiveTitle, sourceText, sourceImageDataUrl, annotationContext }, chat_messages: [] });
         setShowInteractiveCode(false);
         setCreateProgress('');
         return;
