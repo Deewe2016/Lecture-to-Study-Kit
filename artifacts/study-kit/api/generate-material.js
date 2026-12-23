@@ -199,7 +199,7 @@ export default async function handler(req, res) {
         const validation = validateInteractiveHtml(html);
         if (!validation.ok) throw new Error(validation.reason);
         const instrumentedHtml = injectInteractiveRuntimeReporter(html);
-        const title = instrumentedHtml.match(/<title\\b[^>]*>([\\s\\S]*?)<\\/title>/i)?.[1]?.replace(/<[^>]+>/g, "").trim()
+        const title = instrumentedHtml.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.replace(/<[^>]+>/g, "").trim()
           || instruction.slice(0, 120) || "Interactive Study Material";
         return res.status(200).json({ title, html: instrumentedHtml });
       }
