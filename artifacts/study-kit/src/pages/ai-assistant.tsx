@@ -1030,7 +1030,7 @@ export default function AiAssistantPage() {
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2 text-xs">
-                    <p className="min-w-0 flex-1 text-muted-foreground">{generatedInteractiveHtml.match(/How to play:\s*([^<]+)/i)?.[1]?.trim() || 'How to play: Follow the instructions shown in the activity.'}</p>
+                    <p className="min-w-0 flex-1 text-muted-foreground">{'How to play: ' + (generatedInteractiveHtml.match(/How to play:\s*([^<]+)/i)?.[1]?.trim() || 'Follow the instructions shown in the activity.')}</p>
                     <button type="button" onClick={() => setShowInteractiveCode(value => !value)} className="rounded-md border border-border px-3 py-1.5 font-medium hover:bg-secondary">{showInteractiveCode ? 'Hide code' : 'View code'}</button>
                     <button type="button" onClick={() => void createStudyMaterial()} disabled={createBusy} className="rounded-md border border-border px-3 py-1.5 font-medium hover:bg-secondary disabled:opacity-50">Regenerate</button>
                   </div>
