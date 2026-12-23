@@ -24,7 +24,7 @@
   --text-secondary: #999999;
   --accent: #4a90e2;
   --accent-hover: #357abd;
-  --accent-subtle: #1e3a5f;
+  --accent-subtle: #1e3a5f;\n  --flashcard-bg: #d9d9dc;\n  --flashcard-text: #1c1c1e;\n  --flashcard-border: #bdbdc2;\n  --flashcard-back-bg: #ceced3;
 
   /* Semantic aliases keep existing component utilities on the new palette. */
   --background: 240 3% 11%;
@@ -71,7 +71,7 @@
 }
 
 @layer utilities {
-  .paper-surface { background: #f2eee5; color: #252735; }
+  .paper-surface { background: var(--flashcard-bg); color: var(--flashcard-text); border: 1px solid var(--flashcard-border); }
   .grain { position: relative; isolation: isolate; }
   .grain::after { content: ''; position: fixed; inset: 0; pointer-events: none; opacity: .035; z-index: 20; background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.5'/%3E%3C/svg%3E"); }
   .focus-ring:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 3px; }
@@ -80,8 +80,8 @@
   .flashcard-scene { perspective: 1200px; }
   .flashcard-inner { position: relative; min-height: 310px; transform-style: preserve-3d; transition: transform .55s cubic-bezier(.2,.7,.2,1); }
   .flashcard-inner.is-flipped { transform: rotateY(180deg); }
-  .flashcard-face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
-  .flashcard-back { transform: rotateY(180deg); }
+  .flashcard-face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; background: var(--flashcard-bg); color: var(--flashcard-text); border: 1px solid var(--flashcard-border); }
+  .flashcard-back { transform: rotateY(180deg); background: var(--flashcard-back-bg); }\n  .flashcard-card[data-flipped='true'] { background: var(--flashcard-back-bg); }
   @media (prefers-reduced-motion: reduce) { .flashcard-inner { transition: none; } }
   @keyframes slide-up { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
 }
