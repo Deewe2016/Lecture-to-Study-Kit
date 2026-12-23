@@ -83,8 +83,8 @@ export default async function handler(req, res) {
     const requestedCount = materialType === "flashcards"
       ? Math.min(100, Math.max(1, Number(instruction.match(/\b(\d{1,3})\s+(?:flashcards?|cards?)\b/i)?.[1] || 15)))
       : materialType === "quiz"
-        ? Math.min(50, Math.max(1, Number(instruction.match(/\b(\d{1,2})\s+(?:question|quiz questions?)\b/i)?.[1] || 10)))
-        : Math.min(30, Math.max(1, Number(instruction.match(/\b(\d{1,2})\s*[- ]?day\b/i)?.[1] || 7)));
+        ? Math.min(50, Math.max(1, Number(instruction.match(/\b(\d{1,2})\s+(?:quiz\s+)?questions?\b/i)?.[1] || 10)))
+        : Math.min(30, Math.max(1, Number(instruction.match(/\b(\d{1,2})\s*[- ]?days?\b/i)?.[1] || 7)));
     const itemSchemas = {
       flashcards: { type: "object", additionalProperties: false, required: ["front", "back"], properties: { front: { type: "string", minLength: 1 }, back: { type: "string", minLength: 1 } } },
       quiz: { type: "object", additionalProperties: false, required: ["prompt", "options", "answer", "explanation", "difficulty"], properties: { prompt: { type: "string", minLength: 1 }, options: { type: "array", items: { type: "string", minLength: 1 } }, answer: { type: "integer", minimum: 0, maximum: 3 }, explanation: { type: "string", minLength: 1 }, difficulty: { type: "string", enum: ["Easy", "Medium", "Hard"] } } },
