@@ -343,12 +343,14 @@ export default function AiAssistantPage() {
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatBusy, setChatBusy] = useState(false);
   const [askPanelOpen, setAskPanelOpen] = useState(false);
-  const [assistantTab, setAssistantTab] = useState<'grade' | 'create'>('grade');
-  const [createPrompt, setCreatePrompt] = useState('');
+  const [assistantTab, setAssistantTab] = useState<'grade' | 'create'>(() => new URLSearchParams(window.location.search).get('tab') === 'create' ? 'create' : 'grade');
+  const [createPrompt, setCreatePrompt] = useState(() => new URLSearchParams(window.location.search).get('prompt') || '');
   const [createBusy, setCreateBusy] = useState(false);
   const [createProgress, setCreateProgress] = useState('');
   const [createError, setCreateError] = useState('');
   const [generatedInteractiveHtml, setGeneratedInteractiveHtml] = useState('');
+  const interactiveFrameRef = useRef<HTMLIFrameElement>(null);
+  const [interactiveRuntimeFailed, setInteractiveRuntimeFailed] = useState(false);
   const [generatedInteractiveTitle, setGeneratedInteractiveTitle] = useState('');
   const [showInteractiveCode, setShowInteractiveCode] = useState(false);
   const [interactiveSaving, setInteractiveSaving] = useState(false);
@@ -358,6 +360,31 @@ export default function AiAssistantPage() {
   const [sessionMenuId, setSessionMenuId] = useState('');
   const [sessionSaveStatus, setSessionSaveStatus] = useState<'saved' | 'saving' | 'error' | ''>('');
   const [sessionLoading, setSessionLoading] = useState(false);
+
+  useEffect(() => {
+    if (!generatedInteractiveHtml || showInteractiveCode) return;
+    setInteractiveRuntimeFailed(false);
+    let ready = false;
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== interactiveFrameRef.current?.contentWindow) return;
+      if (event.data?.type === 'flexus-interactive-ready') ready = true;
+      if (event.data?.type === 'flexus-interactive-error') {
+        console.error('[Flexus] Interactive material runtime error:', event.data.message);
+        setInteractiveRuntimeFailed(true);
+      }
+    };
+    window.addEventListener('message', onMessage);
+    const timer = window.setTimeout(() => {
+      if (!ready) {
+        console.error('[Flexus] Interactive material did not report visible controls within 1.5 seconds.');
+        setInteractiveRuntimeFailed(true);
+      }
+    }, 1900);
+    return () => {
+      window.removeEventListener('message', onMessage);
+      window.clearTimeout(timer);
+    };
+  }, [generatedInteractiveHtml, showInteractiveCode]);
 
   const sessionHeaders = () => ({ apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json' });
   const sessionUrl = SUPABASE_URL + '/rest/v1/assistant_sessions';
@@ -736,6 +763,7 @@ export default function AiAssistantPage() {
         const bodyMatch = html.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i);
         if (!bodyMatch || !bodyMatch[1].trim()) throw new Error('Generation failed. Please try again.');
         const interactiveTitle = String(payload.title || instruction || 'Interactive Study Material').slice(0, 120);
+        setInteractiveRuntimeFailed(false);
         setGeneratedInteractiveHtml(html);
         setGeneratedInteractiveTitle(interactiveTitle);
         await createAssistantSession('create', interactiveTitle, { file_name: sourceName || null, result: { createPrompt: instruction, generatedInteractiveHtml: html, generatedInteractiveTitle: interactiveTitle, sourceText, sourceImageDataUrl, annotationContext }, chat_messages: [] });
@@ -1001,10 +1029,21 @@ export default function AiAssistantPage() {
                       <button type="button" onClick={() => void saveInteractiveMaterial()} disabled={interactiveSaving || createBusy} className="rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-50">{interactiveSaving ? 'Saving…' : 'Save to Files'}</button>
                     </div>
                   </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2 text-xs">
+                    <p className="min-w-0 flex-1 text-muted-foreground">{generatedInteractiveHtml.match(/How to play:\\s*([^<]+)/i)?.[1]?.trim() || 'How to play: Follow the instructions shown in the activity.'}</p>
+                    <button type="button" onClick={() => setShowInteractiveCode(value => !value)} className="rounded-md border border-border px-3 py-1.5 font-medium hover:bg-secondary">{showInteractiveCode ? 'Hide code' : 'View code'}</button>
+                    <button type="button" onClick={() => void createStudyMaterial()} disabled={createBusy} className="rounded-md border border-border px-3 py-1.5 font-medium hover:bg-secondary disabled:opacity-50">Regenerate</button>
+                  </div>
+                  {interactiveRuntimeFailed && !showInteractiveCode && (
+                    <div role="alert" className="border-b border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                      <span>This game had a problem. Regenerate?</span>
+                      <button type="button" onClick={() => void createStudyMaterial()} disabled={createBusy} className="ml-3 rounded-md border border-destructive/40 px-3 py-1.5 text-xs font-semibold disabled:opacity-50">Regenerate</button>
+                    </div>
+                  )}
                   {showInteractiveCode ? (
                     <pre className="max-h-[520px] overflow-auto p-4 text-xs leading-5"><code>{generatedInteractiveHtml}</code></pre>
                   ) : (
-                    <iframe title={generatedInteractiveTitle} srcDoc={generatedInteractiveHtml} sandbox="allow-scripts" className="h-[560px] w-full bg-white" />
+                    <iframe ref={interactiveFrameRef} title={generatedInteractiveTitle} srcDoc={generatedInteractiveHtml} sandbox="allow-scripts" className="h-[560px] w-full bg-white" />
                   )}
                 </div>
               )}
