@@ -720,7 +720,7 @@ export default function AiAssistantPage() {
     const combined = requestText.slice(0, 48000);
     const lower = instruction.toLowerCase();
     const interactiveRequest = /\b(interactive|game|simulator|simulation|calculator|drag[- ]and[- ]drop|clickable)\b/.test(lower);
-    const kind = interactiveRequest ? 'interactive' : /\b(flash ?cards?|study cards?)\b/.test(lower) ? 'flashcards' : /\b(quiz(?:zes)?|practice tests?|multiple[- ]choice)\b/.test(lower) ? 'quiz' : 'document';
+    const kind = interactiveRequest ? 'interactive' : /\b(flash ?cards?|study cards?)\b/.test(lower) ? 'flashcards' : /\b(quiz(?:zes)?|practice tests?|multiple[- ]choice)\b/.test(lower) ? 'quiz' : /\b(study plans?|review plans?|revision plans?|\d+\s*[- ]?day plans?)\b/.test(lower) ? 'studyPlan' : 'document';
     setCreateBusy(true); setCreateProgress('Preparing your study material…'); setCreateError(''); setNotice('');
     try {
       if (kind === 'interactive') {
@@ -744,38 +744,51 @@ export default function AiAssistantPage() {
         return;
       }
       if (kind !== 'document') {
-        setCreateProgress(kind === 'flashcards' ? 'Creating interactive flashcards…' : 'Creating an interactive quiz…');
-        const title = instruction.replace(/^(make|create|generate|build)\s+/i, '').slice(0, 90) || sourceName || 'Study material';
-        const hasFileText = Boolean(material && !sourceImageDataUrl);
-        const hasPastedSource = Boolean(!sourceName && instruction.length > 120);
-        let sourceForKit = hasFileText || hasPastedSource ? combined : '';
-        if (sourceImageDataUrl || !sourceForKit || sourceForKit.length < 200) {
-          const noteInstruction = sourceImageDataUrl
-            ? 'Transcribe and organize the readable educational content in this image into accurate source notes, adding clearly supported context so the notes contain at least 500 words.'
-            : sourceForKit
-              ? 'Expand these short source notes into detailed, accurate study notes of at least 500 words. Preserve the supplied facts and add only clearly supported explanations.'
-              : `Create detailed, accurate study notes about this topic: ${instruction}. Include key concepts, definitions, important facts, and examples suitable for the student's grade. Create at least 500 words of study notes.`;
-          const noteResponse = await fetch('/api/generate-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction: noteInstruction, source: sourceForKit || annotationContext, sourceName, sourceFileId, sourceUrl, imageDataUrl: sourceImageDataUrl || undefined, profile: { age: user.age ?? null, grade: user.grade || 'Not provided' } }) });
-          const notePayload = await noteResponse.json().catch(() => null);
-          if (!noteResponse.ok || !notePayload?.document) throw new Error('Generation failed. Please try again.');
-          sourceForKit = flattenDocument(notePayload.document).slice(0, 48000);
-        }
-        if (sourceForKit.length < 200) throw new Error('Generation failed. Please try again.');
-        const response = await fetch('/api/generate-kit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title, materialType: kind, planDays: 7, syllabus: 'Student age: ' + (user.age ?? 'not provided') + '; school grade: ' + (user.grade || 'not provided') + '. Calibrate vocabulary and difficulty to this level, and use the language of the student request unless they ask for another language.', materials: [{ name: sourceName || 'Pasted study material', kind: 'notes', text: sourceForKit }] }) });
+        const materialType = kind === 'flashcards' ? 'flashcards' : kind === 'quiz' ? 'quiz' : 'studyPlan';
+        setCreateProgress(kind === 'flashcards' ? 'Creating flashcards…' : kind === 'quiz' ? 'Creating your quiz…' : 'Creating your study plan…');
+        const response = await fetch('/api/generate-material', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            instruction, materialType, source: combined, sourceName, sourceFileId, sourceUrl,
+            imageDataUrl: sourceImageDataUrl || undefined,
+            profile: { age: user.age ?? null, grade: user.grade || 'Not provided' },
+          }),
+        });
         const payload = await response.json().catch(() => null);
-        const cards = Array.isArray(payload?.flashcards) ? payload.flashcards : [];
-        const questions = Array.isArray(payload?.questions) ? payload.questions : [];
-        const validCards = cards.filter((card: any) => typeof card?.front === 'string' && card.front.trim() && typeof card?.back === 'string' && card.back.trim()).length >= 3;
-        const validQuestions = questions.filter((question: any) => typeof question?.prompt === 'string' && question.prompt.trim() && Array.isArray(question.options) && question.options.length >= 2 && Number.isInteger(Number(question.answer)) && Number(question.answer) >= 0 && Number(question.answer) < question.options.length).length >= 3;
-        if (!response.ok || (kind === 'flashcards' ? !validCards : !validQuestions)) throw new Error('Generation failed. Please try again.');
-        const kit: StoredKit = { id: crypto.randomUUID(), title, courseLabel: 'AI-generated study material', overview: String(payload.overview || ''), chapters: Array.isArray(payload.chapters) ? payload.chapters : [], reviewPlan: Array.isArray(payload.reviewPlan) ? payload.reviewPlan : [], questions, flashcards: cards, materials: [{ name: sourceName || 'Pasted study material', kind: 'notes', text: sourceForKit }], createdAt: new Date().toISOString() };
-        const raw = localStorage.getItem('lecture-study-kits'); const existing = raw ? JSON.parse(raw) : [];
+        const title = String(payload?.title || instruction || sourceName || 'Study Material').slice(0, 120);
+        if (!response.ok || payload?.materialType !== materialType) throw new Error('Generation failed. Please try again.');
+
+        const generatedType = materialType as 'flashcards' | 'quiz' | 'studyPlan';
+        const cards = materialType === 'flashcards' && Array.isArray(payload.flashcards)
+          ? payload.flashcards.filter((card: any) => typeof card?.front === 'string' && card.front.trim() && typeof card?.back === 'string' && card.back.trim()).map((card: any, index: number) => ({ id: 'flashcard-' + index, chapterId: '', front: card.front.trim(), back: card.back.trim(), hint: null }))
+          : [];
+        const questions = materialType === 'quiz' && Array.isArray(payload.questions)
+          ? payload.questions.filter((question: any) => typeof question?.prompt === 'string' && question.prompt.trim() && Array.isArray(question.options) && question.options.length === 4 && Number.isInteger(question.answer) && question.answer >= 0 && question.answer < 4 && typeof question.explanation === 'string' && question.explanation.trim()).map((question: any, index: number) => ({ ...question, id: 'question-' + index, chapterId: '' }))
+          : [];
+        const reviewPlan = materialType === 'studyPlan' && Array.isArray(payload.reviewPlan)
+          ? payload.reviewPlan.filter((day: any, index: number) => Number(day?.day) === index + 1 && typeof day?.focus === 'string' && day.focus.trim() && Array.isArray(day.tasks) && day.tasks.length >= 2).map((day: any) => ({ ...day, day: Number(day.day), minutes: Number(day.minutes) || 20 }))
+          : [];
+        if (materialType === 'flashcards' && cards.length !== payload.flashcards?.length) throw new Error('Generation failed. Please try again.');
+        if (materialType === 'quiz' && questions.length !== payload.questions?.length) throw new Error('Generation failed. Please try again.');
+        if (materialType === 'studyPlan' && reviewPlan.length !== payload.reviewPlan?.length) throw new Error('Generation failed. Please try again.');
+
+        const kit: StoredKit & { generatedType: 'flashcards' | 'quiz' | 'studyPlan' } = {
+          id: crypto.randomUUID(), title,
+          courseLabel: materialType === 'flashcards' ? 'Flashcards' : materialType === 'quiz' ? 'Quiz' : 'Study Plan',
+          overview: '', chapters: [], reviewPlan, questions, flashcards: cards,
+          materials: sourceName || material ? [{ name: sourceName || 'Source material', kind: 'notes', text: combined }] : [],
+          createdAt: new Date().toISOString(), generatedType,
+        };
+        const raw = localStorage.getItem('lecture-study-kits');
+        const existing = raw ? JSON.parse(raw) : [];
         if (!Array.isArray(existing)) throw new Error('Generation failed. Please try again.');
         localStorage.setItem('lecture-study-kits', JSON.stringify([kit, ...existing.filter((item: any) => item?.id !== kit.id)]));
         await saveKit(kit);
-        await createAssistantSession('create', title, { file_name: sourceName || null, result: { createPrompt: instruction, createdKitId: kit.id, createdTitle: title, sourceText, sourceImageDataUrl, annotationContext }, chat_messages: [] });
-        setNotice(kind === 'flashcards' ? 'Flashcards saved to Files.' : 'Quiz saved to Files.');
-        window.location.assign('/kit/' + kit.id); return;
+        await createAssistantSession('create', title, { file_name: sourceName || null, result: { createPrompt: instruction, createdKitId: kit.id, createdTitle: title, generatedType, sourceText, sourceImageDataUrl, annotationContext }, chat_messages: [] });
+        setNotice(materialType === 'flashcards' ? 'Flashcards saved to Files.' : materialType === 'quiz' ? 'Quiz saved to Files.' : 'Study plan saved to Files.');
+        window.location.assign('/kit/' + kit.id);
+        return;
       }
       setCreateProgress('Writing and checking your document…');
       const response = await fetch('/api/generate-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction: instruction || 'Create a clear study guide from the supplied source material.', source: combined, sourceName, sourceFileId, sourceUrl, imageDataUrl: sourceImageDataUrl || undefined, profile: { age: user.age ?? null, grade: user.grade || 'Not provided' } }) });
