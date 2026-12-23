@@ -875,18 +875,21 @@ function InteractiveHtmlFileViewer({ src, title }: { src: string; title: string 
   const [html, setHtml] = useState('');
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const [showCode, setShowCode] = useState(false);
+  const frameRef = useRef<HTMLIFrameElement>(null);
 
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
     setFailed(false);
+    setShowCode(false);
     fetch(src, { signal: controller.signal })
       .then(response => {
         if (!response.ok) throw new Error('Could not load this interactive material.');
         return response.text();
       })
       .then(content => {
-        const bodyMatch = content.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i);
+        const bodyMatch = content.match(/<body\\b[^>]*>([\\s\\S]*?)<\\/body>/i);
         if (!bodyMatch || !bodyMatch[1].trim()) throw new Error('Invalid interactive material.');
         setHtml(content);
       })
@@ -899,9 +902,54 @@ function InteractiveHtmlFileViewer({ src, title }: { src: string; title: string 
     return () => controller.abort();
   }, [src]);
 
+  useEffect(() => {
+    if (!html || showCode || loading) return;
+    let ready = false;
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== frameRef.current?.contentWindow) return;
+      if (event.data?.type === 'flexus-interactive-ready') ready = true;
+      if (event.data?.type === 'flexus-interactive-error') {
+        console.error('[Flexus] Saved interactive material runtime error:', event.data.message);
+        setFailed(true);
+      }
+    };
+    window.addEventListener('message', onMessage);
+    const timer = window.setTimeout(() => {
+      if (!ready) {
+        console.error('[Flexus] Saved interactive material did not report visible controls within 1.5 seconds.');
+        setFailed(true);
+      }
+    }, 1900);
+    return () => {
+      window.removeEventListener('message', onMessage);
+      window.clearTimeout(timer);
+    };
+  }, [html, showCode, loading]);
+
   if (loading) return <div className="flex h-full items-center justify-center text-sm text-muted-foreground">Loading interactive material…</div>;
-  if (failed) return <div className="flex h-full items-center justify-center text-sm text-muted-foreground">This interactive material could not be opened.</div>;
-  return <iframe title={title} srcDoc={html} sandbox="allow-scripts" className="h-full w-full border-0 bg-white" />;
+  if (failed && !html) return <div className="flex h-full items-center justify-center text-sm text-muted-foreground">This interactive material could not be opened.</div>;
+  const howToPlay = html.match(/How to play:\\s*([^<]+)/i)?.[1]?.trim() || 'Follow the instructions shown in the activity.';
+  const regenerate = () => window.location.assign('/assistant?tab=create&prompt=' + encodeURIComponent('Create an interactive activity like ' + title.replace(/\\.html$/i, '')));
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border bg-card px-3 py-2 text-xs">
+        <p className="min-w-0 flex-1 text-muted-foreground">How to play: {howToPlay}</p>
+        <button type="button" onClick={regenerate} className="rounded-md border border-border px-3 py-1.5 font-medium hover:bg-secondary">Regenerate</button>
+        <button type="button" onClick={() => setShowCode(value => !value)} className="rounded-md border border-border px-3 py-1.5 font-medium hover:bg-secondary">{showCode ? 'Hide code' : 'View code'}</button>
+      </div>
+      {failed && (
+        <div role="alert" className="border-b border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          <span>This game had a problem. Regenerate?</span>
+          <button type="button" onClick={regenerate} className="ml-3 rounded-md border border-destructive/40 px-3 py-1.5 text-xs font-semibold">Regenerate</button>
+        </div>
+      )}
+      {showCode ? (
+        <pre className="min-h-0 flex-1 overflow-auto bg-background p-4 text-xs leading-5"><code>{html}</code></pre>
+      ) : (
+        <iframe ref={frameRef} title={title} srcDoc={html} sandbox="allow-scripts" className="min-h-0 flex-1 w-full border-0 bg-white" />
+      )}
+    </div>
+  );
 }
 
 function FileViewer({ file, src, onClose, onAnnotationSaved }: { file: FileRow; src: string; onClose: () => void; onAnnotationSaved: (fileId: string) => void }) {
