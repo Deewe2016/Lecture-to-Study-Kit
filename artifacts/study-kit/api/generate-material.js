@@ -86,12 +86,12 @@ export default async function handler(req, res) {
         ? Math.min(50, Math.max(1, Number(instruction.match(/\b(\d{1,2})\s+(?:quiz\s+)?questions?\b/i)?.[1] || 10)))
         : Math.min(30, Math.max(1, Number(instruction.match(/\b(\d{1,2})\s*[- ]?days?\b/i)?.[1] || 7)));
     const itemSchemas = {
-      flashcards: { type: "object", additionalProperties: false, required: ["front", "back"], properties: { front: { type: "string", minLength: 1 }, back: { type: "string", minLength: 1 } } },
-      quiz: { type: "object", additionalProperties: false, required: ["prompt", "options", "answer", "explanation", "difficulty"], properties: { prompt: { type: "string", minLength: 1 }, options: { type: "array", items: { type: "string", minLength: 1 } }, answer: { type: "integer", minimum: 0, maximum: 3 }, explanation: { type: "string", minLength: 1 }, difficulty: { type: "string", enum: ["Easy", "Medium", "Hard"] } } },
-      studyPlan: { type: "object", additionalProperties: false, required: ["day", "label", "focus", "tasks", "minutes"], properties: { day: { type: "integer", minimum: 1 }, label: { type: "string", minLength: 1 }, focus: { type: "string", minLength: 1 }, tasks: { type: "array", items: { type: "string", minLength: 1 } }, minutes: { type: "integer", minimum: 5, maximum: 120 } } }
+      flashcards: { type: "object", additionalProperties: false, required: ["front", "back"], properties: { front: { type: "string", }, back: { type: "string", } } },
+      quiz: { type: "object", additionalProperties: false, required: ["prompt", "options", "answer", "explanation", "difficulty"], properties: { prompt: { type: "string", }, options: { type: "array", items: { type: "string", } }, answer: { type: "integer", minimum: 0, maximum: 3 }, explanation: { type: "string", }, difficulty: { type: "string", enum: ["Easy", "Medium", "Hard"] } } },
+      studyPlan: { type: "object", additionalProperties: false, required: ["day", "label", "focus", "tasks", "minutes"], properties: { day: { type: "integer", minimum: 1 }, label: { type: "string", }, focus: { type: "string", }, tasks: { type: "array", items: { type: "string", } }, minutes: { type: "integer", minimum: 5, maximum: 120 } } }
     };
     const arrayKey = materialType === "flashcards" ? "flashcards" : materialType === "quiz" ? "questions" : "reviewPlan";
-    const schema = { type: "object", additionalProperties: false, required: ["title", arrayKey], properties: { title: { type: "string", minLength: 1 }, [arrayKey]: { type: "array", items: itemSchemas[materialType] } } };
+    const schema = { type: "object", additionalProperties: false, required: ["title", arrayKey], properties: { title: { type: "string", }, [arrayKey]: { type: "array", items: itemSchemas[materialType] } } };
     const typeInstructions = materialType === "flashcards"
       ? "Create only flashcards. Return a concise title and exactly " + requestedCount + " flashcards. Each front is a clear recall question or term; each back is a concise, accurate answer. Do not create chapters, notes, an overview, a study plan, quiz questions, or any other content."
       : materialType === "quiz"
