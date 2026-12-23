@@ -24,7 +24,11 @@
   --text-secondary: #999999;
   --accent: #4a90e2;
   --accent-hover: #357abd;
-  --accent-subtle: #1e3a5f;\n  --flashcard-bg: #d9d9dc;\n  --flashcard-text: #1c1c1e;\n  --flashcard-border: #bdbdc2;\n  --flashcard-back-bg: #ceced3;
+  --accent-subtle: #1e3a5f;
+  --flashcard-bg: #d9d9dc;
+  --flashcard-text: #1c1c1e;
+  --flashcard-border: #bdbdc2;
+  --flashcard-back-bg: #ceced3;
 
   /* Semantic aliases keep existing component utilities on the new palette. */
   --background: 240 3% 11%;
@@ -81,7 +85,8 @@
   .flashcard-inner { position: relative; min-height: 310px; transform-style: preserve-3d; transition: transform .55s cubic-bezier(.2,.7,.2,1); }
   .flashcard-inner.is-flipped { transform: rotateY(180deg); }
   .flashcard-face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; background: var(--flashcard-bg); color: var(--flashcard-text); border: 1px solid var(--flashcard-border); }
-  .flashcard-back { transform: rotateY(180deg); background: var(--flashcard-back-bg); }\n  .flashcard-card[data-flipped='true'] { background: var(--flashcard-back-bg); }
+  .flashcard-back { transform: rotateY(180deg); background: var(--flashcard-back-bg); }
+  .flashcard-card[data-flipped='true'] { background: var(--flashcard-back-bg); }
   @media (prefers-reduced-motion: reduce) { .flashcard-inner { transition: none; } }
   @keyframes slide-up { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
 }
