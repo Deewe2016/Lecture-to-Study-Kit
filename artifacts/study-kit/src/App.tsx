@@ -132,6 +132,7 @@ type LocalKit = StudyKit & {
   id: string;
   materials: Material[];
   createdAt: string;
+  generatedType?: 'flashcards' | 'quiz' | 'studyPlan';
 };
 
 const queryClient = new QueryClient();
@@ -2371,9 +2372,9 @@ function KitWorkspace({
 }) {
   const [currentKit, setCurrentKit] = useState<LocalKit>(kit);
   const [tab, setTab] =
-    useState<
-      'overview' | 'plan' | 'flashcards' | 'exam'
-    >('overview');
+    useState<'overview' | 'plan' | 'flashcards' | 'exam'>(() =>
+      kit.generatedType === 'flashcards' ? 'flashcards' : kit.generatedType === 'quiz' ? 'exam' : kit.generatedType === 'studyPlan' ? 'plan' : 'overview',
+    );
 
   const [progress, setProgress] =
     useState<Progress>(() =>
@@ -2524,128 +2525,30 @@ function KitWorkspace({
     <section className="mx-auto max-w-6xl px-5 py-8 sm:px-9 sm:py-11">
       <div className="flex flex-col justify-between gap-5 border-b border-border pb-7 sm:flex-row sm:items-end">
         <div>
-          <Link
-            href="/"
-            className="focus-ring mb-5 inline-flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground"
-            data-testid="link-kit-back"
-          >
-            <ArrowLeft size={14} />
-            Library
-          </Link>
-
-          <p className="font-mono text-[10px] uppercase tracking-[.2em] text-primary">
-            {kit.courseLabel}
-          </p>
-
-          <h1 className="mt-3 font-serif text-4xl tracking-[-.04em] sm:text-5xl">
-            {kit.title}
-          </h1>
-
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">
-            {currentKit.overview}
-          </p>
-          {updateSummary && (
-            <div className="mt-4 inline-flex items-center rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-3 py-2 text-xs text-emerald-200">
-              {updateSummary}
-            </div>
-          )}
+          <Link href="/" className="focus-ring mb-5 inline-flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground" data-testid="link-kit-back"><ArrowLeft size={14}/>Library</Link>
+          <p className="font-mono text-[10px] uppercase tracking-[.2em] text-primary">{currentKit.generatedType === 'flashcards' ? 'Flashcards' : currentKit.generatedType === 'quiz' ? 'Quiz' : currentKit.generatedType === 'studyPlan' ? 'Study Plan' : kit.courseLabel}</p>
+          <h1 className="mt-3 font-serif text-4xl tracking-[-.04em] sm:text-5xl">{currentKit.title}</h1>
+          {!currentKit.generatedType && <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">{currentKit.overview}</p>}
+          {updateSummary && <div className="mt-4 inline-flex items-center rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-3 py-2 text-xs text-emerald-200">{updateSummary}</div>}
         </div>
-
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <button
-            type="button"
-            onClick={() => { setShowAddMaterial(true); setAddMaterialError(''); }}
-            className="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
-          >
-            <Plus size={14} />
-            Add more material
-          </button>
-          <span className="rounded-full border border-border px-3 py-1.5">
-            {currentKit.chapters.length}{' '}
-            chapters
-          </span>
-
-          <span className="rounded-full border border-border px-3 py-1.5">
-            {currentKit.flashcards.length}{' '}
-            cards
-          </span>
+          {!currentKit.generatedType && <button type="button" onClick={() => { setShowAddMaterial(true); setAddMaterialError(''); }} className="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground hover:bg-primary/90"><Plus size={14}/>Add more material</button>}
+          {currentKit.generatedType === 'flashcards' && <span className="rounded-full border border-border px-3 py-1.5">{currentKit.flashcards.length} cards</span>}
+          {currentKit.generatedType === 'quiz' && <span className="rounded-full border border-border px-3 py-1.5">{currentKit.questions.length} questions</span>}
+          {currentKit.generatedType === 'studyPlan' && <span className="rounded-full border border-border px-3 py-1.5">{currentKit.reviewPlan.length} days</span>}
+          {!currentKit.generatedType && <><span className="rounded-full border border-border px-3 py-1.5">{currentKit.chapters.length} chapters</span><span className="rounded-full border border-border px-3 py-1.5">{currentKit.flashcards.length} cards</span></>}
         </div>
       </div>
-
-      <nav
-        className="mt-6 flex gap-1 overflow-x-auto border-b border-border"
-        aria-label="Kit sections"
-      >
-        {(
-          [
-            'overview',
-            'plan',
-            'flashcards',
-            'exam',
-          ] as const
-        ).map((item) => (
-          <button
-            key={item}
-            onClick={() =>
-              setTab(item)
-            }
-            className={`focus-ring relative whitespace-nowrap px-4 pb-3 text-xs font-semibold capitalize ${
-              tab === item
-                ? 'text-primary after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-primary'
-                : 'text-muted-foreground hover:text-foreground'
-            }`}
-            data-testid={`button-tab-${item}`}
-          >
-            {item === 'plan'
-              ? '7-day plan'
-              : item === 'exam'
-                ? 'Practice exam'
-                : item}
-          </button>
-        ))}
-      </nav>
-
+      {!currentKit.generatedType && <nav className="mt-6 flex gap-1 overflow-x-auto border-b border-border" aria-label="Kit sections">
+        {(['overview', 'plan', 'flashcards', 'exam'] as const).map((item) => <button key={item} onClick={() => setTab(item)} className={`focus-ring relative whitespace-nowrap px-4 pb-3 text-xs font-semibold capitalize ${tab === item ? 'text-primary after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-primary' : 'text-muted-foreground hover:text-foreground'}`} data-testid={`button-tab-${item}`}>{item === 'plan' ? '7-day plan' : item === 'exam' ? 'Practice exam' : item}</button>)}
+      </nav>}
       <div className="mt-8">
-        {tab === 'overview' && (
-          <Overview
-            kit={currentKit}
-            onTab={setTab}
-          />
-        )}
-
-        {tab === 'plan' && (
-          <ReviewPlan
-            kit={currentKit}
-            progress={progress}
-            update={update}
-          />
-        )}
-
-        {tab === 'flashcards' && (
-          <Flashcards
-            kit={currentKit}
-            progress={progress}
-            update={update}
-          />
-        )}
-
-        {tab === 'exam' && (
-          <PracticeExam
-            kit={currentKit}
-            progress={progress}
-            update={update}
-          />
-        )}
+        {tab === 'overview' && !currentKit.generatedType && <Overview kit={currentKit} onTab={setTab}/>}
+        {(tab === 'plan' || currentKit.generatedType === 'studyPlan') && <ReviewPlan kit={currentKit} progress={progress} update={update}/>}
+        {(tab === 'flashcards' || currentKit.generatedType === 'flashcards') && <Flashcards kit={currentKit} progress={progress} update={update}/>}
+        {(tab === 'exam' || currentKit.generatedType === 'quiz') && <PracticeExam kit={currentKit} progress={progress} update={update}/>}
       </div>
-
-      <div className="mt-12 flex items-center gap-2 border-t border-border pt-4 text-[11px] text-muted-foreground">
-        <PanelLeft
-          size={14}
-          className="text-primary"
-        />
-        Progress is saved locally in
-        this browser.
-      </div>
+      {!currentKit.generatedType && <div className="mt-12 flex items-center gap-2 border-t border-border pt-4 text-[11px] text-muted-foreground"><PanelLeft size={14} className="text-primary"/>Progress is saved locally in this browser.</div>}
       {showAddMaterial && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-background/80 p-5 backdrop-blur-sm">
           <div className="w-full max-w-2xl rounded-2xl border border-border bg-card p-6 shadow-2xl">
@@ -3784,7 +3687,7 @@ function Flashcards({
         </span>
       </div>
 
-      <div className="mt-8 paper-surface relative min-h-[310px] rounded-2xl p-7 shadow-lg sm:p-12">
+      <div data-flipped={revealed} className="flashcard-card mt-8 paper-surface relative min-h-[310px] rounded-2xl p-7 shadow-lg sm:p-12">
         <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-[.18em] text-slate-500">
           <span>Flashcard</span>
 
