@@ -889,7 +889,7 @@ function InteractiveHtmlFileViewer({ src, title }: { src: string; title: string 
         return response.text();
       })
       .then(content => {
-        const bodyMatch = content.match(/<body\\b[^>]*>([\\s\\S]*?)<\\/body>/i);
+        const bodyMatch = content.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i);
         if (!bodyMatch || !bodyMatch[1].trim()) throw new Error('Invalid interactive material.');
         setHtml(content);
       })
@@ -928,7 +928,7 @@ function InteractiveHtmlFileViewer({ src, title }: { src: string; title: string 
 
   if (loading) return <div className="flex h-full items-center justify-center text-sm text-muted-foreground">Loading interactive material…</div>;
   if (failed && !html) return <div className="flex h-full items-center justify-center text-sm text-muted-foreground">This interactive material could not be opened.</div>;
-  const howToPlay = html.match(/How to play:\\s*([^<]+)/i)?.[1]?.trim() || 'Follow the instructions shown in the activity.';
+  const howToPlay = html.match(/How to play:\s*([^<]+)/i)?.[1]?.trim() || 'Follow the instructions shown in the activity.';
   const regenerate = () => window.location.assign('/assistant?tab=create&prompt=' + encodeURIComponent('Create an interactive activity like ' + title.replace(/\\.html$/i, '')));
   return (
     <div className="flex h-full min-h-0 flex-col">
