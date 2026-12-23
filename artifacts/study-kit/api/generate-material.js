@@ -60,10 +60,15 @@ export default async function handler(req, res) {
 
   const interactiveSystem = [
     "Create one complete, self-contained HTML document for the requested interactive learning activity.",
-    "Put all CSS inside inline style elements and all JavaScript inside inline script elements. Do not use external scripts, stylesheets, fonts, images, libraries, URLs, network requests, fetch, XMLHttpRequest, WebSocket, or service workers.",
-    "Include a Content-Security-Policy meta tag as the first element inside head with exactly: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'.",
-    "Make the activity fully usable with mouse, keyboard, and touch where appropriate. Include clear instructions, feedback, and a way to restart. Keep the design responsive and accessible.",
-    "Calibrate vocabulary, wording, examples, and difficulty to the student's age and school grade. Avoid collecting or transmitting personal information.",
+    "SANDBOX LIMITS: The page runs in an iframe with sandbox='allow-scripts' and NO allow-same-origin. Never use localStorage, sessionStorage, indexedDB, cookies, alert, confirm, prompt, fetch, XMLHttpRequest, external scripts, external fonts, external images, or window.open. These APIs and resources are forbidden and will fail. Keep all score and game state in plain JavaScript variables.",
+    "DATA AND SCRIPT ORDER: Define every word, question, answer, and option in one plain JavaScript array named const gameData = [...] near the top of the main script. Place the main script at the very end of body, after all game controls, or wrap all initialization in a DOMContentLoaded handler.",
+    "FIRST PAINT: All answer buttons, text inputs, and a Start or Next button must exist as real HTML DOM elements in the initial HTML. Do not create the only controls after a timer, promise, network call, or other asynchronous step. The game must be playable immediately after the first paint.",
+    "INSTRUCTIONS: Include a short visible line beginning 'How to play:' that tells the student exactly what to click or type.",
+    "DESIGN: Use a dark or light theme with readable high-contrast text, large easy-to-click buttons, clear feedback, and a kid-friendly layout calibrated to the student's age and grade. Use only inline CSS and system fonts. Make the layout responsive.",
+    "REFERENCE EXAMPLE (complete working structure):",
+    '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Vocabulary Challenge</title><style>body{margin:0;padding:24px;background:#172033;color:#f8fafc;font:18px system-ui,sans-serif}.game{max-width:620px;margin:24px auto;padding:24px;border-radius:18px;background:#263449}button{font:inherit;font-weight:700;padding:14px 18px;margin:6px;border:0;border-radius:12px;background:#fbbf24;color:#172033;cursor:pointer}button:focus-visible{outline:3px solid white;outline-offset:3px}#feedback{min-height:2em}</style></head><body><main class="game"><h1>Vocabulary Challenge</h1><p>How to play: Click the answer that best matches the word, then click Next.</p><p id="score">Score: 0</p><h2 id="question"></h2><div id="answers"><button type="button" data-answer="0">Kind and helpful</button><button type="button" data-answer="1">Very noisy</button><button type="button" data-answer="2">Hard to understand</button></div><p id="feedback" aria-live="polite"></p><button type="button" id="next">Next</button><script>const gameData=[{word:"benevolent",options:["Kind and helpful","Very noisy","Hard to understand"],answer:0}];let score=0;let current=0;let answered=false;const question=document.getElementById("question");const answers=document.getElementById("answers");const feedback=document.getElementById("feedback");const scoreLabel=document.getElementById("score");function render(){const item=gameData[current];question.textContent="What does "+item.word+" mean?";answers.querySelectorAll("button").forEach((button,index)=>{button.textContent=item.options[index];button.disabled=false;});feedback.textContent="";answered=false;scoreLabel.textContent="Score: "+score;}answers.addEventListener("click",event=>{const button=event.target.closest("button[data-answer]");if(!button||answered)return;answered=true;const correct=Number(button.dataset.answer)===gameData[current].answer;if(correct)score++;feedback.textContent=correct?"Correct!":"Not quite. Try the next word.";scoreLabel.textContent="Score: "+score;answers.querySelectorAll("button").forEach(button=>button.disabled=true);});document.getElementById("next").addEventListener("click",()=>{current=(current+1)%gameData.length;render();});render();</script></main></body></html>',
+    "Adapt the example to the user's request and create a complete game with appropriate data, functioning event listeners, and working Start or Next controls. Never leave placeholder or empty controls.",
+    "Include a Content-Security-Policy meta tag in head with exactly: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'.",
     "Return only the HTML source, with html, head, and body elements. Do not wrap it in Markdown fences or add commentary."
   ].join("\n");
 
@@ -161,7 +166,9 @@ export default async function handler(req, res) {
       console.log("[Study Material] Groq finish_reason (attempt " + attempt + "):", finishReason);
     } catch (error) {
       console.error("[Study Material] Groq call failed (attempt " + attempt + "):", error instanceof Error ? error.message : error);
-      if (mode === "interactive" || useProgrammingPrompt) {
+      if (mode === "interactive") {
+        console.error("[Study Material] Interactive generation failed; retrying with a fresh HTML attempt.");
+      } else if (useProgrammingPrompt) {
         console.error("[Study Material] Falling back to the normal document generation path.");
         mode = "document";
         useProgrammingPrompt = false;
@@ -175,7 +182,9 @@ export default async function handler(req, res) {
       }
     } catch (error) {
       console.error("[Study Material] Response validation failed (attempt " + attempt + "):", error instanceof Error ? error.message : error);
-      if (mode === "interactive" || useProgrammingPrompt) {
+      if (mode === "interactive") {
+        console.error("[Study Material] Interactive generation failed; retrying with a fresh HTML attempt.");
+      } else if (useProgrammingPrompt) {
         console.error("[Study Material] Falling back to the normal document generation path.");
         mode = "document";
         useProgrammingPrompt = false;
@@ -187,13 +196,12 @@ export default async function handler(req, res) {
       const output = messageContent.trim();
       if (mode === "interactive") {
         const html = prepareInteractiveHtml(output);
-        const bodyMatch = html.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i);
-        if (!html || !bodyMatch || !bodyMatch[1].trim()) {
-          throw new Error("Interactive HTML did not contain a non-empty body element.");
-        }
-        const title = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.replace(/<[^>]+>/g, "").trim()
+        const validation = validateInteractiveHtml(html);
+        if (!validation.ok) throw new Error(validation.reason);
+        const instrumentedHtml = injectInteractiveRuntimeReporter(html);
+        const title = instrumentedHtml.match(/<title\\b[^>]*>([\\s\\S]*?)<\\/title>/i)?.[1]?.replace(/<[^>]+>/g, "").trim()
           || instruction.slice(0, 120) || "Interactive Study Material";
-        return res.status(200).json({ title, html });
+        return res.status(200).json({ title, html: instrumentedHtml });
       }
 
       const document = markdownToTipTap(output, attachedFileName);
@@ -206,7 +214,9 @@ export default async function handler(req, res) {
       return res.status(200).json({ title, document });
     } catch (error) {
       console.error("[Study Material] Conversion failed (attempt " + attempt + "):", error instanceof Error ? error.message : error);
-      if (mode === "interactive" || useProgrammingPrompt) {
+      if (mode === "interactive") {
+        console.error("[Study Material] Interactive HTML validation failed; retrying.");
+      } else if (useProgrammingPrompt) {
         console.error("[Study Material] Falling back to the normal document generation path.");
         mode = "document";
         useProgrammingPrompt = false;
@@ -222,6 +232,28 @@ function detectMaterialType(instruction) {
   if (/\b(quiz(?:zes)?|practice tests?|multiple[- ]choice)\b/i.test(instruction)) return "quiz";
   if (/\b(study plans?|review plans?|revision plans?|\d+\s*[- ]?day plans?)\b/i.test(instruction)) return "studyPlan";
   return "document";
+}
+
+function validateInteractiveHtml(html) {
+  if (!html || !/<body\\b[^>]*>[\\s\\S]*?<\\/body>/i.test(html)) return { ok: false, reason: "Interactive HTML is missing a body element." };
+  if (!/<(?:button|input)\\b/i.test(html)) return { ok: false, reason: "Interactive HTML has no button or input controls." };
+  const scripts = [...html.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi)].map(match => match[1]).join("\\n");
+  if (!scripts.trim()) return { ok: false, reason: "Interactive HTML has no inline script." };
+  if (!/\\b(?:const|let|var)\\s+gameData\\s*=\\s*\\[/i.test(scripts)) return { ok: false, reason: "Interactive HTML does not define gameData as a JavaScript array." };
+  const forbidden = [
+    /\\blocalStorage\\b/i, /\\bsessionStorage\\b/i, /\\bindexedDB\\b/i, /\\bdocument\\.cookie\\b/i,
+    /\\b(?:window\\.)?alert\\s*\\(/i, /\\b(?:window\\.)?confirm\\s*\\(/i, /\\b(?:window\\.)?prompt\\s*\\(/i,
+    /\\bfetch\\s*\\(/i, /\\bXMLHttpRequest\\b/i, /\\bwindow\\.open\\s*\\(/i,
+    /<script\\b[^>]*\\bsrc\\s*=/i, /<link\\b[^>]*\\bhref\\s*=/i, /<img\\b[^>]*\\bsrc\\s*=/i,
+    /url\\s*\\(\\s*['"]?https?:/i, /@import\\s+url/i
+  ];
+  if (forbidden.some(pattern => pattern.test(html))) return { ok: false, reason: "Interactive HTML uses an API or external resource blocked by the sandbox." };
+  return { ok: true, reason: "" };
+}
+
+function injectInteractiveRuntimeReporter(html) {
+  const reporter = `<script>(function(){function report(message){try{console.error("[Flexus interactive game]",message);parent.postMessage({type:"flexus-interactive-error",message:String(message||"Unknown game error")},"*");}catch(_){}}window.addEventListener("error",function(event){report(event.message||"A script error occurred");});window.addEventListener("unhandledrejection",function(event){var reason=event.reason;report(reason&&reason.message?reason.message:String(reason||"An asynchronous error occurred"));});function checkControls(){var controls=Array.prototype.slice.call(document.querySelectorAll("button,input"));var visible=controls.some(function(node){var style=window.getComputedStyle(node);var rect=node.getBoundingClientRect();return style.display!=="none"&&style.visibility!=="hidden"&&rect.width>0&&rect.height>0;});if(visible){parent.postMessage({type:"flexus-interactive-ready"},"*");}else{report("No visible button or input appeared within 1.5 seconds.");}}if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",function(){setTimeout(checkControls,1500);},{once:true});}else{setTimeout(checkControls,1500);}})();</script>`;
+  return html.replace(/<body\\b[^>]*>/i, match => match + reporter);
 }
 
 function prepareInteractiveHtml(value) {
