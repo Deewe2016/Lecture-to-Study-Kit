@@ -929,7 +929,7 @@ function InteractiveHtmlFileViewer({ src, title }: { src: string; title: string 
   if (loading) return <div className="flex h-full items-center justify-center text-sm text-muted-foreground">Loading interactive material…</div>;
   if (failed && !html) return <div className="flex h-full items-center justify-center text-sm text-muted-foreground">This interactive material could not be opened.</div>;
   const howToPlay = html.match(/How to play:\s*([^<]+)/i)?.[1]?.trim() || 'Follow the instructions shown in the activity.';
-  const regenerate = () => window.location.assign('/assistant?tab=create&prompt=' + encodeURIComponent('Create an interactive activity like ' + title.replace(/\\.html$/i, '')));
+  const regenerate = () => window.location.assign('/assistant?tab=create&prompt=' + encodeURIComponent('Create an interactive activity like ' + title.replace(/\.html$/i, '')));
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b border-border bg-card px-3 py-2 text-xs">
