@@ -77,6 +77,57 @@ export default async function handler(req, res) {
   ].filter(Boolean);
   const userContent = userParts.join("\n\n");
 
+  const requestedMaterialType = typeof body.materialType === "string" ? body.materialType : detectMaterialType(instruction);
+  if (["flashcards", "quiz", "studyPlan"].includes(requestedMaterialType)) {
+    const materialType = requestedMaterialType;
+    const requestedCount = materialType === "flashcards"
+      ? Math.min(100, Math.max(1, Number(instruction.match(/\b(\d{1,3})\s+(?:flashcards?|cards?)\b/i)?.[1] || 15)))
+      : materialType === "quiz"
+        ? Math.min(50, Math.max(1, Number(instruction.match(/\b(\d{1,2})\s+(?:question|quiz questions?)\b/i)?.[1] || 10)))
+        : Math.min(30, Math.max(1, Number(instruction.match(/\b(\d{1,2})\s*[- ]?day\b/i)?.[1] || 7)));
+    const itemSchemas = {
+      flashcards: { type: "object", additionalProperties: false, required: ["front", "back"], properties: { front: { type: "string", minLength: 1 }, back: { type: "string", minLength: 1 } } },
+      quiz: { type: "object", additionalProperties: false, required: ["prompt", "options", "answer", "explanation", "difficulty"], properties: { prompt: { type: "string", minLength: 1 }, options: { type: "array", minItems: 4, maxItems: 4, items: { type: "string", minLength: 1 } }, answer: { type: "integer", minimum: 0, maximum: 3 }, explanation: { type: "string", minLength: 1 }, difficulty: { type: "string", enum: ["Easy", "Medium", "Hard"] } } },
+      studyPlan: { type: "object", additionalProperties: false, required: ["day", "label", "focus", "tasks", "minutes"], properties: { day: { type: "integer", minimum: 1 }, label: { type: "string", minLength: 1 }, focus: { type: "string", minLength: 1 }, tasks: { type: "array", minItems: 2, maxItems: 5, items: { type: "string", minLength: 1 } }, minutes: { type: "integer", minimum: 5, maximum: 120 } } }
+    };
+    const arrayKey = materialType === "flashcards" ? "flashcards" : materialType === "quiz" ? "questions" : "reviewPlan";
+    const schema = { type: "object", additionalProperties: false, required: ["title", arrayKey], properties: { title: { type: "string", minLength: 1 }, [arrayKey]: { type: "array", minItems: requestedCount, maxItems: requestedCount, items: itemSchemas[materialType] } } };
+    const typeInstructions = materialType === "flashcards"
+      ? "Create only flashcards. Return a concise title and exactly " + requestedCount + " flashcards. Each front is a clear recall question or term; each back is a concise, accurate answer. Do not create chapters, notes, an overview, a study plan, quiz questions, or any other content."
+      : materialType === "quiz"
+        ? "Create only a quiz. Return a concise title and exactly " + requestedCount + " multiple-choice questions. Each question must have four distinct options, answer as a zero-based option index, a brief explanation, and difficulty. Do not create flashcards, chapters, an overview, a study plan, or any other content."
+        : "Create only a study plan. Return a concise title and exactly " + requestedCount + " ordered days. Each day needs a label, focus, 2–5 actionable tasks, and an estimated duration in minutes. Do not create flashcards, chapters, an overview, quiz questions, or any other content.";
+    const system = ["You create accurate, age-appropriate study material.", typeInstructions, "Use the student's age and grade to calibrate language and difficulty.", "Use supplied source material as the primary factual source. Do not invent facts that conflict with it.", "Return only the JSON object matching the supplied JSON schema."].join("\n");
+    try {
+      const requestContent = imageDataUrl ? [{ type: "text", text: userContent }, { type: "image_url", image_url: { url: imageDataUrl } }] : userContent;
+      const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + apiKey },
+        body: JSON.stringify({
+          model: imageDataUrl ? "qwen/qwen3.8-27b" : (process.env.GROQ_MODEL || "openai/gpt-oss-20b"),
+          temperature: 0.2, max_completion_tokens: 4096,
+          ...(imageDataUrl ? {} : { reasoning_effort: "low" }),
+          response_format: { type: "json_schema", json_schema: { name: "requested_study_material", strict: true, schema } },
+          messages: [{ role: "system", content: system }, { role: "user", content: requestContent }]
+        })
+      });
+      if (!response.ok) {
+        const details = await response.text().catch(() => "");
+        throw new Error("Groq HTTP " + response.status + ": " + details.slice(0, 500));
+      }
+      const payload = await response.json();
+      const raw = payload?.choices?.[0]?.message?.content;
+      if (typeof raw !== "string" || !raw.trim()) throw new Error("Groq returned empty structured output.");
+      const generated = JSON.parse(raw);
+      const items = generated?.[arrayKey];
+      if (!Array.isArray(items) || items.length !== requestedCount) throw new Error("Generated " + materialType + " count did not match the requested count.");
+      return res.status(200).json({ title: String(generated.title || instruction || "Study Material").slice(0, 120), materialType, [arrayKey]: items });
+    } catch (error) {
+      console.error("[Study Material] Type-specific " + materialType + " generation failed:", error instanceof Error ? error.message : error);
+      return res.status(502).json({ error: "Generation failed. Please try again." });
+    }
+  }
+
   let mode = isInteractiveRequest ? "interactive" : "document";
   let useProgrammingPrompt = isProgrammingRequest;
   for (let attempt = 1; attempt <= 3; attempt += 1) {
@@ -164,6 +215,13 @@ export default async function handler(req, res) {
   }
 
   return res.status(502).json({ error: "Generation failed. Please try again." });
+}
+
+function detectMaterialType(instruction) {
+  if (/\b(flash ?cards?|study cards?)\b/i.test(instruction)) return "flashcards";
+  if (/\b(quiz(?:zes)?|practice tests?|multiple[- ]choice)\b/i.test(instruction)) return "quiz";
+  if (/\b(study plans?|review plans?|revision plans?|\d+\s*[- ]?day plans?)\b/i.test(instruction)) return "studyPlan";
+  return "document";
 }
 
 function prepareInteractiveHtml(value) {
