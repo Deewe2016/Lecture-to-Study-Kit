@@ -32,6 +32,8 @@ type LocalKit = {
   createdAt?: string;
   folder_id?: string | null;
   questions?: unknown[];
+  reviewPlan?: unknown[];
+  generatedType?: 'flashcards' | 'quiz' | 'studyPlan';
 };
 
 type Progress = {
@@ -1849,9 +1851,9 @@ export default function FilesPage() {
         <StudyKitCardPreview flashcards={kit.flashcards?.length ? kit.flashcards : (kit.questions || []).map((question: any) => ({ front: question.prompt || 'Practice question', back: question.explanation || '' }))} />
         <h3 className="mt-3 whitespace-normal break-words text-sm font-medium leading-snug">{kit.title}</h3>
         <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
-          <span>{kit.flashcards?.length || 0} flashcards</span>
-          <span>{kit.questions?.length || 0} quiz questions</span>
-          <span>{kit.chapters?.length || 0} chapters</span>
+          {kit.generatedType === 'flashcards' ? <span>Flashcards · {kit.flashcards?.length || 0} cards</span> : kit.generatedType === 'quiz' ? <span>Quiz · {kit.questions?.length || 0} questions</span> : kit.generatedType === 'studyPlan' ? <span>Study Plan · {kit.reviewPlan?.length || 0} days</span> : <>
+            <span>{kit.flashcards?.length || 0} flashcards</span><span>{kit.questions?.length || 0} quiz questions</span><span>{kit.chapters?.length || 0} chapters</span>
+          </>}
         </p>
       </button>
       <div className="mt-2 flex justify-end">
