@@ -235,17 +235,17 @@ function detectMaterialType(instruction) {
 }
 
 function validateInteractiveHtml(html) {
-  if (!html || !/<body\\b[^>]*>[\\s\\S]*?<\\/body>/i.test(html)) return { ok: false, reason: "Interactive HTML is missing a body element." };
-  if (!/<(?:button|input)\\b/i.test(html)) return { ok: false, reason: "Interactive HTML has no button or input controls." };
-  const scripts = [...html.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi)].map(match => match[1]).join("\\n");
+  if (!html || !/<body\b[^>]*>[\s\S]*?<\/body>/i.test(html)) return { ok: false, reason: "Interactive HTML is missing a body element." };
+  if (!/<(?:button|input)\b/i.test(html)) return { ok: false, reason: "Interactive HTML has no button or input controls." };
+  const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(match => match[1]).join("\n");
   if (!scripts.trim()) return { ok: false, reason: "Interactive HTML has no inline script." };
-  if (!/\\b(?:const|let|var)\\s+gameData\\s*=\\s*\\[/i.test(scripts)) return { ok: false, reason: "Interactive HTML does not define gameData as a JavaScript array." };
+  if (!/\b(?:const|let|var)\s+gameData\s*=\s*\[/i.test(scripts)) return { ok: false, reason: "Interactive HTML does not define gameData as a JavaScript array." };
   const forbidden = [
-    /\\blocalStorage\\b/i, /\\bsessionStorage\\b/i, /\\bindexedDB\\b/i, /\\bdocument\\.cookie\\b/i,
-    /\\b(?:window\\.)?alert\\s*\\(/i, /\\b(?:window\\.)?confirm\\s*\\(/i, /\\b(?:window\\.)?prompt\\s*\\(/i,
-    /\\bfetch\\s*\\(/i, /\\bXMLHttpRequest\\b/i, /\\bwindow\\.open\\s*\\(/i,
-    /<script\\b[^>]*\\bsrc\\s*=/i, /<link\\b[^>]*\\bhref\\s*=/i, /<img\\b[^>]*\\bsrc\\s*=/i,
-    /url\\s*\\(\\s*['"]?https?:/i, /@import\\s+url/i
+    /\blocalStorage\b/i, /\bsessionStorage\b/i, /\bindexedDB\b/i, /\bdocument\.cookie\b/i,
+    /\b(?:window\.)?alert\s*\(/i, /\b(?:window\.)?confirm\s*\(/i, /\b(?:window\.)?prompt\s*\(/i,
+    /\bfetch\s*\(/i, /\bXMLHttpRequest\b/i, /\bwindow\.open\s*\(/i,
+    /<script\b[^>]*\bsrc\s*=/i, /<link\b[^>]*\bhref\s*=/i, /<img\b[^>]*\bsrc\s*=/i,
+    /url\s*\(\s*['"]?https?:/i, /@import\s+url/i
   ];
   if (forbidden.some(pattern => pattern.test(html))) return { ok: false, reason: "Interactive HTML uses an API or external resource blocked by the sandbox." };
   return { ok: true, reason: "" };
@@ -253,7 +253,7 @@ function validateInteractiveHtml(html) {
 
 function injectInteractiveRuntimeReporter(html) {
   const reporter = `<script>(function(){function report(message){try{console.error("[Flexus interactive game]",message);parent.postMessage({type:"flexus-interactive-error",message:String(message||"Unknown game error")},"*");}catch(_){}}window.addEventListener("error",function(event){report(event.message||"A script error occurred");});window.addEventListener("unhandledrejection",function(event){var reason=event.reason;report(reason&&reason.message?reason.message:String(reason||"An asynchronous error occurred"));});function checkControls(){var controls=Array.prototype.slice.call(document.querySelectorAll("button,input"));var visible=controls.some(function(node){var style=window.getComputedStyle(node);var rect=node.getBoundingClientRect();return style.display!=="none"&&style.visibility!=="hidden"&&rect.width>0&&rect.height>0;});if(visible){parent.postMessage({type:"flexus-interactive-ready"},"*");}else{report("No visible button or input appeared within 1.5 seconds.");}}if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",function(){setTimeout(checkControls,1500);},{once:true});}else{setTimeout(checkControls,1500);}})();</script>`;
-  return html.replace(/<body\\b[^>]*>/i, match => match + reporter);
+  return html.replace(/<body\b[^>]*>/i, match => match + reporter);
 }
 
 function prepareInteractiveHtml(value) {
