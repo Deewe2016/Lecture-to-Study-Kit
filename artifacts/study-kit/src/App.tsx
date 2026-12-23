@@ -2721,7 +2721,7 @@ function Overview({
                 className="paper-surface group rounded-xl p-5 shadow-md transition-transform hover:-translate-y-0.5"
               >
                 <div className="flex gap-4">
-                  <span className="font-mono text-xs text-indigo-700/60">
+                  <span className="font-mono text-xs text-[#4b4b52]">
                     0{i + 1}
                   </span>
 
@@ -3688,7 +3688,7 @@ function Flashcards({
       </div>
 
       <div data-flipped={revealed} className="flashcard-card mt-8 paper-surface relative min-h-[310px] rounded-2xl p-7 shadow-lg sm:p-12">
-        <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-[.18em] text-slate-500">
+        <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-[.18em] text-[#4b4b52]">
           <span>Flashcard</span>
 
           <span>
@@ -3707,7 +3707,7 @@ function Flashcards({
 
           {!revealed &&
             card.hint && (
-              <p className="mt-5 text-xs italic text-slate-500">
+              <p className="mt-5 text-xs italic text-[#4b4b52]">
                 Hint: {card.hint}
               </p>
             )}
@@ -3738,7 +3738,7 @@ function Flashcards({
               : 'Reveal answer'}
           </button>
 
-          <span className="text-[10px] text-slate-500">
+          <span className="text-[10px] text-[#4b4b52]">
             {
               kit.chapters.find(
                 (c) =>
