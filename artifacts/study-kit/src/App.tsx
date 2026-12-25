@@ -831,6 +831,7 @@ function Shell({
   const user = getStoredUser();
   const displayName = user?.name || 'Student';
   const [location] = useLocation();
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
   useHealthCheck({
     query: {
@@ -849,8 +850,23 @@ function Shell({
 
   return (
     <div className="grain min-h-[100dvh] bg-background text-foreground">
+      <button
+        type="button"
+        className="sidebar-edge-trigger"
+        aria-label={sidebarOpen ? 'Close navigation' : 'Open navigation'}
+        aria-expanded={sidebarOpen}
+        onClick={() => setSidebarOpen((open) => !open)}
+      />
+      {sidebarOpen && (
+        <button
+          type="button"
+          className="sidebar-mobile-backdrop"
+          aria-label="Close navigation"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
       <aside
-        className="sidebar-rail fixed inset-y-0 left-0 z-30 border-r border-sidebar-border bg-sidebar py-6"
+        className={`sidebar-rail fixed inset-y-0 left-0 z-30 border-r border-sidebar-border bg-sidebar py-6 ${sidebarOpen ? 'is-open' : ''}`}
         aria-label="Main navigation"
       >
         <div className="sidebar-brand flex h-9 items-center">
@@ -866,6 +882,7 @@ function Shell({
             <Link
               key={href}
               href={href}
+              onClick={() => setSidebarOpen(false)}
               className={`sidebar-nav-link focus-ring flex items-center rounded-lg py-2.5 text-sm transition-colors ${
                 location === href
                   ? 'bg-sidebar-accent text-sidebar-accent-foreground'
@@ -893,7 +910,7 @@ function Shell({
         </div>
       </aside>
 
-      <main className="workspace-main min-h-[100dvh] pl-[64px]">
+      <main className="workspace-main min-h-[100dvh]">
         <header className="flex h-[72px] items-center justify-between border-b border-border/70 px-5 sm:px-8">
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <Home size={14} />
