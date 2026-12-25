@@ -855,7 +855,11 @@ function Shell({
         className="sidebar-edge-trigger"
         aria-label={sidebarOpen ? 'Close navigation' : 'Open navigation'}
         aria-expanded={sidebarOpen}
-        onClick={() => setSidebarOpen((open) => !open)}
+        onClick={() => {
+          if (window.matchMedia('(hover: none), (max-width: 767px)').matches) {
+            setSidebarOpen((open) => !open);
+          }
+        }}
       />
       {sidebarOpen && (
         <button
