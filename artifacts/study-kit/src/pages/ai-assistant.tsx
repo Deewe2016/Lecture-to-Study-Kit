@@ -1017,10 +1017,10 @@ export default function AiAssistantPage() {
                 </div>
                 <button type="button" onClick={() => void createStudyMaterial()} disabled={createBusy || (!createPrompt.trim() && !sourceText.trim() && !sourceImageDataUrl)} className="focus-ring inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-5 text-sm font-semibold text-primary-foreground disabled:opacity-50">{createBusy ? <Loader2 size={15} className="animate-spin"/> : <FileText size={15}/>} {createBusy ? 'Generating…' : 'Generate'}</button>
               </div>
-              {createBusy && <div className="mt-4 space-y-2" role="status"><p className="text-sm text-muted-foreground">{createProgress}</p><div className="h-1.5 overflow-hidden rounded-full bg-secondary"><div className="h-full w-2/3 animate-pulse rounded-full bg-primary"/></div></div>}
+              {createBusy && <div className="interactive-generation-status mt-4 space-y-2" role="status"><p className="text-sm text-muted-foreground">{createProgress}</p><div className="h-1.5 overflow-hidden rounded-full bg-secondary"><div className="interactive-progress-fill h-full w-2/3 animate-pulse rounded-full bg-primary"/></div></div>}
               {createError && <p role="alert" className="mt-3 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{createError}</p>}
               {generatedInteractiveHtml && (
-                <div className="mt-5 overflow-hidden rounded-xl border border-border bg-background">
+                <div className="interactive-material-shell mt-5 overflow-hidden rounded-xl border border-border bg-background">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-3 py-2.5">
                     <h3 className="min-w-0 truncate text-sm font-semibold">{generatedInteractiveTitle}</h3>
                     <div className="flex flex-wrap items-center gap-2">
@@ -1039,9 +1039,9 @@ export default function AiAssistantPage() {
                     </div>
                   )}
                   {showInteractiveCode ? (
-                    <pre className="max-h-[520px] overflow-auto p-4 text-xs leading-5"><code>{generatedInteractiveHtml}</code></pre>
+                    <pre className="interactive-material-code max-h-[520px] overflow-auto p-4 text-xs leading-5"><code>{generatedInteractiveHtml}</code></pre>
                   ) : (
-                    <iframe ref={interactiveFrameRef} title={generatedInteractiveTitle} srcDoc={generatedInteractiveHtml} sandbox="allow-scripts" className="h-[560px] w-full bg-white" />
+                    <iframe ref={interactiveFrameRef} title={generatedInteractiveTitle} srcDoc={generatedInteractiveHtml} sandbox="allow-scripts" className="interactive-material-frame h-[560px] w-full bg-white" />
                   )}
                 </div>
               )}
