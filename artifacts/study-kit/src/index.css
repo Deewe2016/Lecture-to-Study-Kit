@@ -1014,3 +1014,185 @@ img, video, canvas, svg { max-width: 100%; }
   border-color: var(--accent);
   color: var(--accent);
 }
+
+
+/* Flexus workspace motion system */
+:root {
+  --motion-fast: 140ms;
+  --motion-base: 190ms;
+  --motion-slow: 260ms;
+  --motion-ease: cubic-bezier(.2, .75, .25, 1);
+  --motion-pop: cubic-bezier(.18, .82, .24, 1);
+}
+
+@keyframes flexus-page-enter {
+  from { opacity: 0; transform: translate3d(0, 7px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes flexus-modal-enter {
+  from { opacity: 0; transform: translate3d(0, 5px, 0) scale(.975); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes flexus-panel-enter {
+  from { opacity: 0; transform: translate3d(10px, 0, 0) scale(.99); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes flexus-material-enter {
+  from { opacity: 0; transform: translate3d(0, 9px, 0) scale(.992); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes flexus-progress-sheen {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(160%); }
+}
+
+.workspace-route-transition {
+  min-width: 0;
+  animation: flexus-page-enter 220ms var(--motion-ease) both;
+}
+
+.sidebar-rail,
+.sidebar-nav-link,
+.sidebar-footer,
+.document-editor-header-action,
+.document-editor-button,
+.document-editor-toolbar-button,
+.document-editor-icon-button,
+button,
+a,
+input,
+textarea,
+select {
+  transition:
+    background-color var(--motion-base) var(--motion-ease),
+    border-color var(--motion-base) var(--motion-ease),
+    color var(--motion-base) var(--motion-ease),
+    box-shadow var(--motion-base) var(--motion-ease),
+    opacity var(--motion-base) var(--motion-ease),
+    transform var(--motion-base) var(--motion-ease);
+}
+
+button:not(:disabled):active,
+[role="button"]:not([aria-disabled="true"]):active,
+.document-editor-button:active,
+.document-editor-toolbar-button:active {
+  transform: scale(.975);
+}
+button:disabled {
+  cursor: not-allowed;
+}
+.sidebar-nav-link:hover {
+  transform: translateX(2px);
+}
+.sidebar-footer {
+  transition: opacity var(--motion-slow) var(--motion-ease), transform var(--motion-slow) var(--motion-ease);
+}
+
+/* Radix overlays and floating surfaces: quick, soft expansion. */
+[data-radix-dialog-overlay],
+[data-radix-alert-dialog-overlay] {
+  transition: opacity var(--motion-base) var(--motion-ease) !important;
+}
+[data-radix-dialog-content],
+[data-radix-alert-dialog-content],
+[data-radix-popover-content],
+[data-radix-dropdown-menu-content],
+[data-radix-select-content],
+[data-radix-context-menu-content],
+[data-radix-hover-card-content],
+[data-radix-tooltip-content] {
+  transform-origin: var(--radix-popover-content-transform-origin, var(--radix-dropdown-menu-content-transform-origin, center));
+  will-change: transform, opacity;
+}
+[data-radix-dialog-content][data-state="open"],
+[data-radix-alert-dialog-content][data-state="open"],
+[data-radix-popover-content][data-state="open"],
+[data-radix-dropdown-menu-content][data-state="open"],
+[data-radix-select-content][data-state="open"],
+[data-radix-context-menu-content][data-state="open"],
+[data-radix-hover-card-content][data-state="open"] {
+  animation: flexus-modal-enter 170ms var(--motion-pop) both !important;
+}
+[data-radix-dialog-content][data-state="closed"],
+[data-radix-alert-dialog-content][data-state="closed"],
+[data-radix-popover-content][data-state="closed"],
+[data-radix-dropdown-menu-content][data-state="closed"],
+[data-radix-select-content][data-state="closed"],
+[data-radix-context-menu-content][data-state="closed"],
+[data-radix-hover-card-content][data-state="closed"] {
+  animation: flexus-modal-enter 120ms var(--motion-ease) reverse both !important;
+}
+.document-share-overlay {
+  animation: flexus-overlay-in 150ms ease-out both;
+}
+.document-share-dialog {
+  transform-origin: center;
+  animation: flexus-modal-enter 180ms var(--motion-pop) both;
+}
+.document-comments-panel {
+  animation: flexus-panel-enter 200ms var(--motion-pop) both;
+}
+@keyframes flexus-overlay-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Interactive material generation, preview and code transitions. */
+.interactive-generation-status {
+  animation: flexus-material-enter 200ms var(--motion-ease) both;
+}
+.interactive-generation-status .interactive-progress-fill {
+  position: relative;
+  overflow: hidden;
+}
+.interactive-generation-status .interactive-progress-fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 28%), transparent);
+  animation: flexus-progress-sheen 1.5s ease-in-out infinite;
+}
+.interactive-material-shell {
+  animation: flexus-material-enter 240ms var(--motion-ease) both;
+  transform-origin: top center;
+}
+.interactive-material-frame,
+.interactive-material-code {
+  display: block;
+  animation: flexus-material-enter 190ms var(--motion-ease) both;
+}
+.interactive-material-frame {
+  border: 0;
+  transition: opacity var(--motion-base) var(--motion-ease);
+}
+.interactive-material-code {
+  animation-duration: 160ms;
+}
+
+/* Consistent, understated hover lift for interactive workspace surfaces. */
+.workspace-main [data-testid],
+.workspace-main .rounded-xl.border,
+.workspace-main .rounded-lg.border {
+  transition:
+    border-color var(--motion-base) var(--motion-ease),
+    background-color var(--motion-base) var(--motion-ease),
+    box-shadow var(--motion-base) var(--motion-ease),
+    transform var(--motion-base) var(--motion-ease);
+}
+.workspace-main button:hover:not(:disabled) {
+  filter: brightness(1.035);
+}
+.workspace-main button:focus-visible,
+.workspace-main a:focus-visible {
+  transition: outline-offset var(--motion-fast) var(--motion-ease);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
