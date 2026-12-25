@@ -1196,3 +1196,33 @@ button:disabled {
     transition-duration: .01ms !important;
   }
 }
+
+
+/* Calendar create tabs: animate the content swap, not just the route. */
+@keyframes calendar-tab-content-enter {
+  from { opacity: 0; transform: translate3d(0, 7px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+.calendar-tab-panel,
+.calendar-tab-panel-inner {
+  animation: calendar-tab-content-enter 190ms var(--motion-ease, ease-out) both;
+}
+
+/* The Share dialog is portaled to body so fixed positioning is viewport-relative. */
+.document-share-overlay {
+  min-height: 100dvh;
+  max-height: 100dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+}
+.document-share-dialog {
+  flex: 0 0 auto;
+  max-height: min(82dvh, 44rem);
+}
+@media (max-width: 640px) {
+  .document-share-overlay {
+    align-items: center;
+    padding: max(1rem, env(safe-area-inset-top)) 1rem max(1rem, env(safe-area-inset-bottom));
+  }
+}
