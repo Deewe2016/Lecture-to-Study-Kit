@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
@@ -854,7 +855,7 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
       </section>
 
 
-      {shareOpen && (
+      {shareOpen && createPortal(
         <div className="document-share-overlay" role="dialog" aria-modal="true" aria-labelledby="document-share-title">
           <div className="document-share-dialog">
             <div className="flex items-center justify-between gap-3"><h2 id="document-share-title" className="font-serif text-xl">Share {title || 'Untitled Document'}</h2><button type="button" className="document-editor-icon-button" onClick={() => setShareOpen(false)} aria-label="Close sharing dialog"><X size={17}/></button></div>
@@ -864,7 +865,8 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
             <div className="mt-3 space-y-3">{people.map(person => <div key={person.user_id} className="flex items-center gap-3 border-b border-border pb-3 last:border-0"><div className="min-w-0 flex-1">{person.display_name?.trim() ? <><p className="truncate text-sm font-medium">{person.display_name}{person.is_owner ? ' (you)' : ''}</p><p className="truncate text-xs text-muted-foreground">{person.email}</p></> : <p className="truncate text-sm font-medium">{person.email}{person.is_owner ? ' (you)' : ''}</p>}</div>{role === 'owner' && !person.is_owner ? <select aria-label={'Role for ' + person.display_name} value={person.role} disabled={shareBusy} onChange={event => void updatePersonRole(person, event.target.value)} className="rounded-md border border-input bg-background px-2 py-1.5 text-xs"><option value="viewer">Viewer</option><option value="commenter">Commenter</option><option value="editor">Editor</option><option value="remove">Remove access</option></select> : <span className="text-xs text-muted-foreground">{person.is_owner ? 'Owner' : person.role[0].toUpperCase() + person.role.slice(1)}</span>}</div>)}{people.length === 0 && <p className="text-sm text-muted-foreground">Only you have access to this document.</p>}</div>
             <p className="mt-3 text-xs text-muted-foreground">New people are added as Commenters so they can leave comments. Change someone to Viewer if you want read-only access.</p><div className="mt-5 flex justify-end"><button type="button" className="document-editor-button" onClick={() => setShareOpen(false)}>Done</button></div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
       {commentsOpen && <aside className="document-comments-panel" aria-label="Document comments">
         <div className="flex items-center justify-between border-b border-border pb-3"><h2 className="font-semibold">Comments</h2><button type="button" className="document-editor-icon-button" onClick={() => setCommentsOpen(false)} aria-label="Close comments"><X size={17}/></button></div>
