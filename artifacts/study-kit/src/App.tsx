@@ -929,7 +929,9 @@ function Shell({
           </div>
         </header>
 
-        {children}
+        <div key={location} className="workspace-route-transition" data-workspace-route={location}>
+          {children}
+        </div>
       </main>
     </div>
   );
