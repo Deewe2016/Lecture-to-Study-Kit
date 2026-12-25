@@ -236,29 +236,29 @@ function detectMaterialType(instruction) {
 }
 
 function validateInteractiveHtml(html, requireVocabularyChoices = false) {
-  if (!html || !/<body\\b[^>]*>[\\s\\S]*?<\\/body>/i.test(html)) return { ok: false, reason: "Interactive HTML is missing a body element." };
-  if (!/<(?:button|input)\\b/i.test(html)) return { ok: false, reason: "Interactive HTML has no button or input controls." };
-  const initialMarkup = html.replace(/<script\\b[^>]*>[\\s\\S]*?<\\/script>/gi, "");
+  if (!html || !/<body\b[^>]*>[\s\S]*?<\/body>/i.test(html)) return { ok: false, reason: "Interactive HTML is missing a body element." };
+  if (!/<(?:button|input)\b/i.test(html)) return { ok: false, reason: "Interactive HTML has no button or input controls." };
+  const initialMarkup = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
   if (requireVocabularyChoices) {
-    const initialButtons = [...initialMarkup.matchAll(/<button\\b[^>]*>([\\s\\S]*?)<\\/button>/gi)];
+    const initialButtons = [...initialMarkup.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/gi)];
     const labeledButtons = initialButtons.filter(match => match[1].replace(/<[^>]+>/g, "").trim().length > 0);
     if (labeledButtons.length < 3) return { ok: false, reason: "Vocabulary activities must include at least two labeled answer buttons and a Next or Check button in the initial HTML." };
   }
-  const scriptBlocks = [...html.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi)].map(match => match[1]).filter(script => script.trim());
-  const scripts = scriptBlocks.join("\\n");
+  const scriptBlocks = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(match => match[1]).filter(script => script.trim());
+  const scripts = scriptBlocks.join("\n");
   if (!scripts.trim()) return { ok: false, reason: "Interactive HTML has no inline script." };
   try {
     for (const script of scriptBlocks) new Function(script);
   } catch (error) {
     return { ok: false, reason: "Interactive HTML contains a JavaScript syntax error: " + (error instanceof Error ? error.message : "invalid script") };
   }
-  if (!/\\b(?:const|let|var)\\s+gameData\\s*=\\s*\\[/i.test(scripts)) return { ok: false, reason: "Interactive HTML does not define gameData as a JavaScript array." };
+  if (!/\b(?:const|let|var)\s+gameData\s*=\s*\[/i.test(scripts)) return { ok: false, reason: "Interactive HTML does not define gameData as a JavaScript array." };
   const forbidden = [
-    /\\blocalStorage\\b/i, /\\bsessionStorage\\b/i, /\\bindexedDB\\b/i, /\\bdocument\\.cookie\\b/i,
-    /\\b(?:window\\.)?alert\\s*\\(/i, /\\b(?:window\\.)?confirm\\s*\\(/i, /\\b(?:window\\.)?prompt\\s*\\(/i,
-    /\\bfetch\\s*\\(/i, /\\bXMLHttpRequest\\b/i, /\\bwindow\\.open\\s*\\(/i,
-    /<script\\b[^>]*\\bsrc\\s*=/i, /<link\\b[^>]*\\bhref\\s*=/i, /<img\\b[^>]*\\bsrc\\s*=/i,
-    /url\\s*\\(\\s*['"]?https?:/i, /@import\\s+url/i
+    /\blocalStorage\b/i, /\bsessionStorage\b/i, /\bindexedDB\b/i, /\bdocument\.cookie\b/i,
+    /\b(?:window\.)?alert\s*\(/i, /\b(?:window\.)?confirm\s*\(/i, /\b(?:window\.)?prompt\s*\(/i,
+    /\bfetch\s*\(/i, /\bXMLHttpRequest\b/i, /\bwindow\.open\s*\(/i,
+    /<script\b[^>]*\bsrc\s*=/i, /<link\b[^>]*\bhref\s*=/i, /<img\b[^>]*\bsrc\s*=/i,
+    /url\s*\(\s*['"]?https?:/i, /@import\s+url/i
   ];
   if (forbidden.some(pattern => pattern.test(html))) return { ok: false, reason: "Interactive HTML uses an API or external resource blocked by the sandbox." };
   return { ok: true, reason: "" };
