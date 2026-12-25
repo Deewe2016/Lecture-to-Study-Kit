@@ -63,6 +63,7 @@ export default async function handler(req, res) {
     "SANDBOX LIMITS: The page runs in an iframe with sandbox='allow-scripts' and NO allow-same-origin. Never use localStorage, sessionStorage, indexedDB, cookies, alert, confirm, prompt, fetch, XMLHttpRequest, external scripts, external fonts, external images, or window.open. These APIs and resources are forbidden and will fail. Keep all score and game state in plain JavaScript variables.",
     "DATA AND SCRIPT ORDER: Define every word, question, answer, and option in one plain JavaScript array named const gameData = [...] near the top of the main script. Place the main script at the very end of body, after all game controls, or wrap all initialization in a DOMContentLoaded handler.",
     "FIRST PAINT: All answer buttons, text inputs, and a Start or Next button must exist as real HTML DOM elements in the initial HTML. Do not create the only controls after a timer, promise, network call, or other asynchronous step. The game must be playable immediately after the first paint.",
+    isVocabularyRequest ? "VOCABULARY GAME REQUIREMENT: Put at least three real, visible button elements in the initial HTML: at least two distinct answer choices plus a Next or Check button. Give each answer button its complete visible answer text in the HTML. Do not rely on JavaScript to create the first answer choices. Attach working click handlers after the DOM exists, and make every choice respond with feedback." : "INTERACTIVE CONTROLS: Include the complete initial controls in the HTML. For multiple-choice activities, include at least two answer-choice buttons plus a working submit or Next control; for other activities, include the appropriate visible input and its working control.",
     "INSTRUCTIONS: Include a short visible line beginning 'How to play:' that tells the student exactly what to click or type.",
     "DESIGN: Use a dark or light theme with readable high-contrast text, large easy-to-click buttons, clear feedback, and a kid-friendly layout calibrated to the student's age and grade. Use only inline CSS and system fonts. Make the layout responsive.",
     "REFERENCE EXAMPLE (complete working structure):",
@@ -196,7 +197,7 @@ export default async function handler(req, res) {
       const output = messageContent.trim();
       if (mode === "interactive") {
         const html = prepareInteractiveHtml(output);
-        const validation = validateInteractiveHtml(html);
+        const validation = validateInteractiveHtml(html, isVocabularyRequest);
         if (!validation.ok) throw new Error(validation.reason);
         const instrumentedHtml = injectInteractiveRuntimeReporter(html);
         const title = instrumentedHtml.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.replace(/<[^>]+>/g, "").trim()
@@ -234,18 +235,30 @@ function detectMaterialType(instruction) {
   return "document";
 }
 
-function validateInteractiveHtml(html) {
-  if (!html || !/<body\b[^>]*>[\s\S]*?<\/body>/i.test(html)) return { ok: false, reason: "Interactive HTML is missing a body element." };
-  if (!/<(?:button|input)\b/i.test(html)) return { ok: false, reason: "Interactive HTML has no button or input controls." };
-  const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].map(match => match[1]).join("\n");
+function validateInteractiveHtml(html, requireVocabularyChoices = false) {
+  if (!html || !/<body\\b[^>]*>[\\s\\S]*?<\\/body>/i.test(html)) return { ok: false, reason: "Interactive HTML is missing a body element." };
+  if (!/<(?:button|input)\\b/i.test(html)) return { ok: false, reason: "Interactive HTML has no button or input controls." };
+  const initialMarkup = html.replace(/<script\\b[^>]*>[\\s\\S]*?<\\/script>/gi, "");
+  if (requireVocabularyChoices) {
+    const initialButtons = [...initialMarkup.matchAll(/<button\\b[^>]*>([\\s\\S]*?)<\\/button>/gi)];
+    const labeledButtons = initialButtons.filter(match => match[1].replace(/<[^>]+>/g, "").trim().length > 0);
+    if (labeledButtons.length < 3) return { ok: false, reason: "Vocabulary activities must include at least two labeled answer buttons and a Next or Check button in the initial HTML." };
+  }
+  const scriptBlocks = [...html.matchAll(/<script\\b[^>]*>([\\s\\S]*?)<\\/script>/gi)].map(match => match[1]).filter(script => script.trim());
+  const scripts = scriptBlocks.join("\\n");
   if (!scripts.trim()) return { ok: false, reason: "Interactive HTML has no inline script." };
-  if (!/\b(?:const|let|var)\s+gameData\s*=\s*\[/i.test(scripts)) return { ok: false, reason: "Interactive HTML does not define gameData as a JavaScript array." };
+  try {
+    for (const script of scriptBlocks) new Function(script);
+  } catch (error) {
+    return { ok: false, reason: "Interactive HTML contains a JavaScript syntax error: " + (error instanceof Error ? error.message : "invalid script") };
+  }
+  if (!/\\b(?:const|let|var)\\s+gameData\\s*=\\s*\\[/i.test(scripts)) return { ok: false, reason: "Interactive HTML does not define gameData as a JavaScript array." };
   const forbidden = [
-    /\blocalStorage\b/i, /\bsessionStorage\b/i, /\bindexedDB\b/i, /\bdocument\.cookie\b/i,
-    /\b(?:window\.)?alert\s*\(/i, /\b(?:window\.)?confirm\s*\(/i, /\b(?:window\.)?prompt\s*\(/i,
-    /\bfetch\s*\(/i, /\bXMLHttpRequest\b/i, /\bwindow\.open\s*\(/i,
-    /<script\b[^>]*\bsrc\s*=/i, /<link\b[^>]*\bhref\s*=/i, /<img\b[^>]*\bsrc\s*=/i,
-    /url\s*\(\s*['"]?https?:/i, /@import\s+url/i
+    /\\blocalStorage\\b/i, /\\bsessionStorage\\b/i, /\\bindexedDB\\b/i, /\\bdocument\\.cookie\\b/i,
+    /\\b(?:window\\.)?alert\\s*\\(/i, /\\b(?:window\\.)?confirm\\s*\\(/i, /\\b(?:window\\.)?prompt\\s*\\(/i,
+    /\\bfetch\\s*\\(/i, /\\bXMLHttpRequest\\b/i, /\\bwindow\\.open\\s*\\(/i,
+    /<script\\b[^>]*\\bsrc\\s*=/i, /<link\\b[^>]*\\bhref\\s*=/i, /<img\\b[^>]*\\bsrc\\s*=/i,
+    /url\\s*\\(\\s*['"]?https?:/i, /@import\\s+url/i
   ];
   if (forbidden.some(pattern => pattern.test(html))) return { ok: false, reason: "Interactive HTML uses an API or external resource blocked by the sandbox." };
   return { ok: true, reason: "" };
