@@ -1226,3 +1226,95 @@ button:disabled {
     padding: max(1rem, env(safe-area-inset-top)) 1rem max(1rem, env(safe-area-inset-bottom));
   }
 }
+
+
+/* Notion-style navigation: tucked off-canvas until the pointer reaches the edge. */
+.sidebar-edge-trigger {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 40;
+  width: 14px;
+  min-height: 100dvh;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.sidebar-rail {
+  width: 248px;
+  padding-left: 16px;
+  padding-right: 16px;
+  overflow: hidden;
+  transform: translate3d(calc(-100% + 8px), 0, 0);
+  transition:
+    transform 240ms var(--motion-pop, cubic-bezier(.18,.82,.24,1)),
+    box-shadow 240ms var(--motion-ease, ease-out);
+  box-shadow: 8px 0 24px rgb(0 0 0 / 0%);
+}
+.sidebar-edge-trigger:hover + .sidebar-rail,
+.sidebar-rail:hover,
+.sidebar-rail:focus-within,
+.sidebar-rail.is-open {
+  transform: translate3d(0, 0, 0);
+  box-shadow: 8px 0 28px rgb(0 0 0 / 18%);
+}
+.sidebar-brand > a > span:last-child,
+.sidebar-section-label,
+.sidebar-nav-label,
+.sidebar-nav-trailing,
+.sidebar-footer-description {
+  opacity: 1;
+}
+.sidebar-nav-label {
+  width: auto;
+  margin-left: 0;
+}
+.sidebar-nav-link {
+  gap: 12px;
+  padding-left: 13px;
+  padding-right: 13px;
+}
+.sidebar-footer {
+  width: auto;
+  padding: 12px;
+}
+.sidebar-footer-description {
+  display: block;
+}
+.sidebar-mobile-backdrop {
+  display: none;
+}
+.workspace-main {
+  padding-left: 0 !important;
+}
+@media (hover: none), (max-width: 767px) {
+  .sidebar-edge-trigger {
+    width: 22px;
+  }
+  .sidebar-rail {
+    transform: translate3d(-100%, 0, 0);
+    transition: transform 240ms var(--motion-pop, cubic-bezier(.18,.82,.24,1));
+    box-shadow: 8px 0 28px rgb(0 0 0 / 18%);
+  }
+  .sidebar-rail.is-open {
+    transform: translate3d(0, 0, 0);
+  }
+  .sidebar-mobile-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 29;
+    border: 0;
+    border-radius: 0;
+    background: rgb(0 0 0 / 28%);
+    animation: flexus-modal-enter 140ms var(--motion-ease, ease-out) both;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-rail,
+  .sidebar-mobile-backdrop {
+    transition: none !important;
+    animation: none !important;
+  }
+}
