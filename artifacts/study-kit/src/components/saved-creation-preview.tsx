@@ -155,9 +155,10 @@ export default function SavedCreationPreview({ creation, onRepairType }: Props) 
         const signedUrl = signed.signedURL?.startsWith('http') ? signed.signedURL : SUPABASE_URL + '/storage/v1' + signed.signedURL;
         const download = await fetch(signedUrl);
         if (!download.ok) throw new Error('Could not download file');
-        const isHtml = /html|interactive-html/i.test(String(file.type || file.name));
+        const fileDescriptor = String(file.type || '') + ' ' + String(file.name || '');
+        const isHtml = /html|interactive-html/i.test(fileDescriptor);
         if (isHtml) result.fileContent = await download.text();
-        else if (/json/i.test(String(file.type || file.name)) || /\.json$/i.test(String(file.name))) result.fileContent = await download.json();
+        else if (/json/i.test(fileDescriptor) || /\.json$/i.test(String(file.name))) result.fileContent = await download.json();
         else result.fileContent = await download.text();
       }
       if (!cancelled) setLoaded(result);
@@ -179,7 +180,7 @@ export default function SavedCreationPreview({ creation, onRepairType }: Props) 
   if (creation.type === 'flashcards') return <div className="max-h-[560px] overflow-y-auto"><FlashcardViewer cards={normalizeCards(flashcards.length ? flashcards : content.flashcards || content.cards || [])}/></div>;
   if (creation.type === 'quiz') return <div className="max-h-[560px] overflow-y-auto"><QuizViewer questions={(Array.isArray(content.questions) ? content.questions : Array.isArray(content) ? content : []).map((q: any, index: number) => ({ id: String(q?.id || index), prompt: String(q?.prompt || q?.question || ''), options: Array.isArray(q?.options) ? q.options.map(String) : [], answer: Number.isInteger(q?.answer) ? q.answer : Number(q?.correctAnswer) || 0, explanation: String(q?.explanation || q?.feedback || ''), difficulty: String(q?.difficulty || 'Practice') })).filter((q: any) => q.prompt && q.options.length)}/></div>;
   if (creation.type === 'plan') return <div className="max-h-[560px] overflow-y-auto"><StudyPlanViewer days={(Array.isArray(content.reviewPlan) ? content.reviewPlan : Array.isArray(content.days) ? content.days : Array.isArray(content) ? content : []).map((day: any, index: number) => ({ day: Number(day?.day) || index + 1, label: String(day?.label || day?.title || 'Study session'), focus: String(day?.focus || day?.topic || ''), tasks: Array.isArray(day?.tasks) ? day.tasks.map(String) : [], minutes: Number(day?.minutes) || 20 })).filter((day: any) => day.focus || day.tasks.length)}/></div>;
-  const linkedHtml = Boolean(loaded.file && /html|interactive-html/i.test(String(loaded.file.type || loaded.file.name)));
+  const linkedHtml = Boolean(loaded.file && /html|interactive-html/i.test(String(loaded.file.type || '') + ' ' + String(loaded.file.name || '')));
   if (creation.type === 'interactive' || linkedHtml) {
     const html = typeof creation.content === 'string' ? creation.content : typeof loaded.fileContent === 'string' ? loaded.fileContent : '';
     if (!html.trim()) return <p className="text-sm text-muted-foreground">This item could not be loaded</p>;
