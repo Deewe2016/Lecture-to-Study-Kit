@@ -12,6 +12,7 @@ import FontFamily from '@tiptap/extension-font-family';
 import { Node as TiptapNode, mergeAttributes } from '@tiptap/core';
 import DOMPurify from 'dompurify';
 import { loadKits, type StoredKit } from '@/lib/kit-store';
+import { getAccessToken } from '@/lib/auth';
 import { FlashcardViewer, QuizViewer, StudyPlanViewer } from '@/components/study-material-viewers';
 
 type Creation = { id: string; type: 'flashcards' | 'quiz' | 'plan' | 'document' | 'interactive'; title: string; content: any; created_at: string };
@@ -47,6 +48,7 @@ function documentJson(value: any): any | null {
   return null;
 }
 function cardsFrom(value: any): any[] {
+  if (Array.isArray(value)) return value;
   if (Array.isArray(value?.flashcards)) return value.flashcards;
   if (Array.isArray(value?.cards)) return value.cards;
   const nested = value?.kit_data || value?.content || value?.data;
@@ -81,22 +83,22 @@ function ReadOnlyDocument({ content }: { content: any }) {
   return <div className="document-editor-workspace saved-creation-document-preview"><EditorContent editor={editor}/></div>;
 }
 
-function KitPreview({ kit }: { kit: StoredKit }) {
-  const [tab, setTab] = useState<'overview' | 'plan' | 'flashcards' | 'exam'>('overview');
-  const hasFlashcards = kit.flashcards.length > 0;
+function KitPreview({ kit, initialTab = 'overview' }: { kit: StoredKit; initialTab?: 'overview' | 'plan' | 'flashcards' | 'exam' }) {
+  const [tab, setTab] = useState<'overview' | 'plan' | 'flashcards' | 'exam'>(initialTab);
+  useEffect(() => { setTab(initialTab); }, [initialTab]);
   const tabs = [
     { id: 'overview' as const, label: 'Overview' },
     { id: 'plan' as const, label: 'Plan' },
-    ...(hasFlashcards ? [{ id: 'flashcards' as const, label: 'Flashcards' }] : []),
-    ...(kit.questions.length ? [{ id: 'exam' as const, label: 'Exam' }] : []),
+    { id: 'flashcards' as const, label: 'Flashcards' },
+    { id: 'exam' as const, label: 'Exam' },
   ];
   return <div className="space-y-3">
     <div className="flex flex-wrap gap-1 border-b border-border pb-2">{tabs.map(item => <button type="button" key={item.id} onClick={() => setTab(item.id)} className={tab === item.id ? 'rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground' : 'rounded-md px-3 py-1.5 text-xs text-muted-foreground hover:bg-secondary'}>{item.label}</button>)}</div>
     <div className="max-h-[520px] overflow-y-auto pr-1">
       {tab === 'overview' && <div className="space-y-4"><div><h3 className="text-base font-semibold">{kit.title}</h3><p className="mt-1 text-sm text-muted-foreground">{kit.overview || 'Study kit overview'}</p></div>{kit.chapters.map((chapter, index) => <section key={chapter.id || index} className="rounded-lg border border-border p-3"><h4 className="text-sm font-semibold">{chapter.title}</h4>{chapter.summary && <p className="mt-1 text-sm text-muted-foreground">{chapter.summary}</p>}{chapter.keyPoints?.length > 0 && <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">{chapter.keyPoints.map((point, i) => <li key={i}>{point}</li>)}</ul>}</section>)}</div>}
-      {tab === 'plan' && <StudyPlanViewer days={kit.reviewPlan}/>}
-      {tab === 'flashcards' && <FlashcardViewer cards={normalizeCards(kit.flashcards)}/>}
-      {tab === 'exam' && <QuizViewer questions={kit.questions}/>}
+      {tab === 'plan' && (kit.reviewPlan.length ? <StudyPlanViewer days={kit.reviewPlan}/> : <p className="text-sm text-muted-foreground">No study plan is available in this kit.</p>)}
+      {tab === 'flashcards' && (kit.flashcards.length ? <FlashcardViewer cards={normalizeCards(kit.flashcards)}/> : <p className="text-sm text-muted-foreground">No flashcards are available in this kit.</p>)}
+      {tab === 'exam' && (kit.questions.length ? <QuizViewer questions={kit.questions}/> : <p className="text-sm text-muted-foreground">No exam questions are available in this kit.</p>)}
     </div>
   </div>;
 }
@@ -110,6 +112,8 @@ export default function SavedCreationPreview({ creation, onRepairType }: Props) 
   useEffect(() => {
     let cancelled = false;
     const content = creation.content && typeof creation.content === 'object' ? creation.content : {};
+    const token = getAccessToken();
+    const authHeaders = { apikey: SUPABASE_ANON_KEY, ...(token ? { Authorization: 'Bearer ' + token } : {}) };
     const needsLoad = Boolean(content.kitId || content.documentId || content.fileId || content.studyKitId);
     if (!needsLoad) { setLoaded({}); setLoading(false); setFailed(false); return; }
     setLoading(true); setFailed(false); setLoaded({});
@@ -120,7 +124,7 @@ export default function SavedCreationPreview({ creation, onRepairType }: Props) 
         const local = (await loadKits()).find(item => item.id === id);
         if (local) result.kit = local;
         else {
-          const response = await fetch(SUPABASE_URL + '/rest/v1/study_kits?id=eq.' + encodeURIComponent(id) + '&select=kit_data&limit=1', { headers: { apikey: SUPABASE_ANON_KEY } });
+          const response = await fetch(SUPABASE_URL + '/rest/v1/study_kits?id=eq.' + encodeURIComponent(id) + '&select=kit_data&limit=1', { headers: authHeaders });
           if (!response.ok) throw new Error('Could not load study kit');
           const rows = await response.json();
           const data = rows?.[0]?.kit_data;
@@ -129,20 +133,20 @@ export default function SavedCreationPreview({ creation, onRepairType }: Props) 
         }
       }
       if (content.documentId) {
-        const response = await fetch(SUPABASE_URL + '/rest/v1/documents?id=eq.' + encodeURIComponent(String(content.documentId)) + '&select=id,title,content&limit=1', { headers: { apikey: SUPABASE_ANON_KEY } });
+        const response = await fetch(SUPABASE_URL + '/rest/v1/documents?id=eq.' + encodeURIComponent(String(content.documentId)) + '&select=id,title,content&limit=1', { headers: authHeaders });
         if (!response.ok) throw new Error('Could not load document');
         const rows = await response.json();
         if (!rows?.[0]) throw new Error('Document not found');
         result.document = rows[0];
       }
       if (content.fileId) {
-        const response = await fetch(SUPABASE_URL + '/rest/v1/files?id=eq.' + encodeURIComponent(String(content.fileId)) + '&select=id,name,storage_path,type&limit=1', { headers: { apikey: SUPABASE_ANON_KEY } });
+        const response = await fetch(SUPABASE_URL + '/rest/v1/files?id=eq.' + encodeURIComponent(String(content.fileId)) + '&select=id,name,storage_path,type&limit=1', { headers: authHeaders });
         if (!response.ok) throw new Error('Could not load file');
         const rows = await response.json();
         const file = rows?.[0];
         if (!file) throw new Error('File not found');
         result.file = file;
-        const signedResponse = await fetch(SUPABASE_URL + '/storage/v1/object/sign/user-files/' + String(file.storage_path).split('/').map(encodeURIComponent).join('/'), { method: 'POST', headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ expiresIn: 600 }) });
+        const signedResponse = await fetch(SUPABASE_URL + '/storage/v1/object/sign/user-files/' + String(file.storage_path).split('/').map(encodeURIComponent).join('/'), { method: 'POST', headers: { ...authHeaders, 'Content-Type': 'application/json' }, body: JSON.stringify({ expiresIn: 600 }) });
         const signed = await signedResponse.json();
         if (!signedResponse.ok) throw new Error('Could not sign file URL');
         const signedUrl = signed.signedURL?.startsWith('http') ? signed.signedURL : SUPABASE_URL + '/storage/v1' + signed.signedURL;
@@ -168,16 +172,16 @@ export default function SavedCreationPreview({ creation, onRepairType }: Props) 
   if (loading) return <div className="saved-creation-preview-skeleton space-y-3" aria-label="Loading saved preview"><div/><div/><div/></div>;
   if (failed) return <div className="rounded-lg border border-border bg-card p-4"><p className="text-sm text-muted-foreground">This item could not be loaded</p><button type="button" onClick={() => setRetry(value => value + 1)} className="mt-2 rounded-md border border-border px-3 py-1.5 text-xs hover:bg-secondary">Retry</button></div>;
 
-  if (flashcards.length && creation.type === 'document') return <div className="max-h-[560px] overflow-y-auto"><FlashcardViewer cards={normalizeCards(flashcards)}/></div>;
+  if (loaded.kit) return <div className="max-h-[560px] overflow-y-auto"><KitPreview kit={loaded.kit} initialTab={creation.type === 'flashcards' ? 'flashcards' : 'overview'}/></div>;
   if (creation.type === 'flashcards') return <div className="max-h-[560px] overflow-y-auto"><FlashcardViewer cards={normalizeCards(flashcards.length ? flashcards : content.flashcards || content.cards || [])}/></div>;
-  if (creation.type === 'quiz') return <div className="max-h-[560px] overflow-y-auto"><QuizViewer questions={content.questions || content}/></div>;
-  if (creation.type === 'plan') return <div className="max-h-[560px] overflow-y-auto"><StudyPlanViewer days={content.reviewPlan || content.days || content}/></div>;
-  if (creation.type === 'interactive') {
+  if (creation.type === 'quiz') return <div className="max-h-[560px] overflow-y-auto"><QuizViewer questions={(Array.isArray(content.questions) ? content.questions : Array.isArray(content) ? content : []).map((q: any, index: number) => ({ id: String(q?.id || index), prompt: String(q?.prompt || q?.question || ''), options: Array.isArray(q?.options) ? q.options.map(String) : [], answer: Number.isInteger(q?.answer) ? q.answer : Number(q?.correctAnswer) || 0, explanation: String(q?.explanation || q?.feedback || ''), difficulty: String(q?.difficulty || 'Practice') })).filter((q: any) => q.prompt && q.options.length)}/></div>;
+  if (creation.type === 'plan') return <div className="max-h-[560px] overflow-y-auto"><StudyPlanViewer days={(Array.isArray(content.reviewPlan) ? content.reviewPlan : Array.isArray(content.days) ? content.days : Array.isArray(content) ? content : []).map((day: any, index: number) => ({ day: Number(day?.day) || index + 1, label: String(day?.label || day?.title || 'Study session'), focus: String(day?.focus || day?.topic || ''), tasks: Array.isArray(day?.tasks) ? day.tasks.map(String) : [], minutes: Number(day?.minutes) || 20 })).filter((day: any) => day.focus || day.tasks.length)}/></div>;
+  const linkedHtml = Boolean(loaded.file && /html|interactive-html/i.test(String(loaded.file.type || loaded.file.name)));
+  if (creation.type === 'interactive' || linkedHtml) {
     const html = typeof creation.content === 'string' ? creation.content : typeof loaded.fileContent === 'string' ? loaded.fileContent : '';
     if (!html.trim()) return <p className="text-sm text-muted-foreground">This item could not be loaded</p>;
     return <div className="interactive-material-shell overflow-hidden rounded-xl border border-border bg-background"><iframe title={creation.title} srcDoc={safeInteractiveHtml(html)} sandbox="allow-scripts" className="interactive-material-frame h-[560px] w-full bg-white"/></div>;
   }
-  if (loaded.kit) return <div className="max-h-[560px] overflow-y-auto"><KitPreview kit={loaded.kit}/></div>;
   const doc = loaded.document?.content || content.document || content.content || content;
   if (documentJson(doc)) return <div className="max-h-[560px] overflow-y-auto rounded-lg border border-border bg-card p-4"><ReadOnlyDocument content={doc}/></div>;
   if (loaded.fileContent && typeof loaded.fileContent === 'object') {
