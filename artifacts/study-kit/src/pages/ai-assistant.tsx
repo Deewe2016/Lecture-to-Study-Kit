@@ -1190,7 +1190,7 @@ export default function AiAssistantPage() {
                 </div>
                 {activeCreation ? <div className="mt-4 space-y-3">
                   <div className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
-                    <button type="button" onClick={() => openCreation(activeCreation)} className="rounded-md border border-border px-2.5 py-2 text-xs hover:bg-secondary">{activeCreation.type === 'document' && activeCreation.content?.documentId ? 'Open in editor' : 'Open in Files'}</button>
+                    <button type="button" onClick={() => openCreation(activeCreation)} className="rounded-md border border-border px-2.5 py-2 text-xs hover:bg-secondary">{activeCreation.content?.documentId || activeCreation.content?.document_id ? 'Open in editor' : 'Open in Files'}</button>
                     <button type="button" onClick={() => regenerateCreation(activeCreation)} className="rounded-md border border-border px-2.5 py-2 text-xs hover:bg-secondary">Regenerate</button>
                     <button type="button" onClick={() => void renameCreation(activeCreation)} className="rounded-md border border-border px-2.5 py-2 text-xs hover:bg-secondary">Rename</button>
                     <button type="button" onClick={() => void deleteCreation(activeCreation)} className="rounded-md border border-border px-2.5 py-2 text-xs text-destructive hover:bg-secondary">Delete</button>
