@@ -27,7 +27,7 @@ export default async function handler(req, res) {
     weakCategories: Array.isArray(body.gradeReport.weakCategories) ? body.gradeReport.weakCategories.slice(0, 30) : []
   } : null;
   const gradeReportContext = gradeReport
-    ? "GRADE REPORT CONTEXT:\\n" + JSON.stringify(gradeReport).slice(0, 14000) + "\\nFocus on weak categories and the student's specific mistakes. Use category feedback and targeted hints to address gaps. Match tone, vocabulary, and difficulty to the student's age and school grade."
+    ? "GRADE REPORT CONTEXT:\n" + JSON.stringify(gradeReport).slice(0, 14000) + "\nFocus on weak categories and the student's specific mistakes. Use category feedback and targeted hints to address gaps. Match tone, vocabulary, and difficulty to the student's age and school grade."
     : "";
 
   if (!instruction && !source && !imageDataUrl) return res.status(400).json({ error: "Generation failed. Please try again." });
@@ -70,8 +70,9 @@ export default async function handler(req, res) {
     "Explain the programming approach briefly, then provide complete working code in a fenced Markdown code block with the correct language identifier.",
     "Preserve code indentation and include short, age-appropriate explanations. Do not put code in a table.",
     "Adapt vocabulary and difficulty to the student's age and school grade.",
-    "If a source file is supplied, use it as context and do not invent facts that contradict it."
-  ].join("\n");
+    "If a source file is supplied, use it as context and do not invent facts that contradict it.",
+    gradeReport ? "Use the grade report to target weak categories and specific mistakes. Incorporate feedback and hints, and match tone and difficulty to the student's age and grade." : ""
+  ].filter(Boolean).join("\n");
 
   const interactiveSystem = [
     "Create one complete, self-contained HTML document for the requested interactive learning activity.",
