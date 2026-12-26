@@ -7,7 +7,7 @@ import { authenticatedFetch, getAccessToken, getStoredUser } from '@/lib/auth';
 import { Marked } from 'marked';
 import { saveKit, type StoredKit } from '@/lib/kit-store';
 import DOMPurify from 'dompurify';
-import { FlashcardViewer, QuizViewer, StudyPlanViewer } from '@/components/study-material-viewers';
+import SavedCreationPreview from '@/components/saved-creation-preview';
 
 type FileRow = { id: string; name: string; storage_path: string; size: number; type: string; created_at: string };
 type DocumentRow = { id: string; title: string; content: unknown; updated_at: string };
@@ -138,23 +138,6 @@ function sanitizeSavedInteractiveHtml(value: string): string {
   return '<!doctype html>' + parsed.documentElement.outerHTML;
 }
 
-function normalizeCreationContent(creation: AssistantCreation | null) {
-  if (!creation) return null;
-  const content = creation.content && typeof creation.content === 'object' ? creation.content : {};
-  if (creation.type === 'flashcards') {
-    const source = Array.isArray(creation.content) ? creation.content : Array.isArray(content.flashcards) ? content.flashcards : Array.isArray(content.cards) ? content.cards : [];
-    return { flashcards: source.map((card: any, index: number) => ({ id: String(index), front: String(card?.front || card?.question || ''), back: String(card?.back || card?.answer || ''), hint: card?.hint || null, chapterId: String(card?.chapterId || '') })).filter((card: any) => card.front.trim() && card.back.trim()) };
-  }
-  if (creation.type === 'quiz') {
-    const source = Array.isArray(creation.content) ? creation.content : Array.isArray(content.questions) ? content.questions : [];
-    return { questions: source.map((q: any, index: number) => ({ id: String(index), prompt: String(q?.prompt || q?.question || ''), options: Array.isArray(q?.options) ? q.options.map(String) : [], answer: Number.isInteger(q?.answer) ? q.answer : Number(q?.correctAnswer) || 0, explanation: String(q?.explanation || q?.feedback || ''), difficulty: String(q?.difficulty || 'Practice') })).filter((q: any) => q.prompt.trim() && q.options.length) };
-  }
-  if (creation.type === 'plan') {
-    const source = Array.isArray(creation.content) ? creation.content : Array.isArray(content.reviewPlan) ? content.reviewPlan : Array.isArray(content.days) ? content.days : [];
-    return { reviewPlan: source.map((day: any, index: number) => ({ day: Number(day?.day) || index + 1, label: String(day?.label || day?.title || 'Study session'), focus: String(day?.focus || day?.topic || ''), tasks: Array.isArray(day?.tasks) ? day.tasks.map(String) : [], minutes: Number(day?.minutes) || 20 })).filter((day: any) => day.focus.trim() || day.tasks.length) };
-  }
-  return content;
-}
 
 function flattenDocument(value: unknown): string {
   if (typeof value === 'string') return value;
@@ -736,14 +719,17 @@ export default function AiAssistantPage() {
   };
   const beginNewCreation = () => { replaceCreationIdRef.current = ''; setReplaceCreationId(''); setActiveCreationId(''); setCreatePrompt(''); setGeneratedInteractiveHtml(''); setGeneratedInteractiveTitle(''); setCreateError(''); setCreateErrorDetail(''); setCreateProgress(''); };
   const activeCreation = creations.find(item => item.id === activeCreationId) || null;
-  const activeCreationNormalized: any = useMemo(() => normalizeCreationContent(activeCreation), [activeCreation]);
-  const activeCreationInvalid = Boolean(activeCreation && (
-    (activeCreation.type === 'flashcards' && !Array.isArray(activeCreationNormalized?.flashcards)) ||
-    (activeCreation.type === 'quiz' && !Array.isArray(activeCreationNormalized?.questions)) ||
-    (activeCreation.type === 'plan' && !Array.isArray(activeCreationNormalized?.reviewPlan)) ||
-    (activeCreation.type === 'document' && !activeCreation.content?.documentId && !activeCreation.content?.kitId) ||
-    (activeCreation.type === 'interactive' && typeof activeCreation.content !== 'string')
-  ));
+  const repairCreationType = (creation: AssistantCreation, type: AssistantCreation['type'], content: any) => {
+    if (creation.type === type) return;
+    void persistCreations(creations.map(item => item.id === creation.id ? { ...item, type, content } : item));
+  };
+  const openCreation = (creation: AssistantCreation) => {
+    const content = creation.content && typeof creation.content === 'object' ? creation.content : {};
+    if (content.documentId) window.location.assign('/document/' + encodeURIComponent(String(content.documentId)));
+    else if (content.kitId || content.studyKitId) window.location.assign('/kit/' + encodeURIComponent(String(content.kitId || content.studyKitId)));
+    else if (content.fileId) window.location.assign('/files?fileId=' + encodeURIComponent(String(content.fileId)));
+    else window.location.assign('/files');
+  };
 
   const contentWithAnnotations = () => {
     if (!annotationContext) return sourceText;
@@ -986,7 +972,7 @@ export default function AiAssistantPage() {
         if (!Array.isArray(existing)) throw new Error('Generation failed. Please try again.');
         localStorage.setItem('lecture-study-kits', JSON.stringify([kit, ...existing.filter((item: any) => item?.id !== kit.id)]));
         await saveKit(kit);
-        const savedContent = materialType === 'flashcards' ? { flashcards: cards } : materialType === 'quiz' ? { questions } : { reviewPlan };
+        const savedContent = materialType === 'flashcards' ? { kitId: kit.id, flashcards: cards } : materialType === 'quiz' ? { kitId: kit.id, questions } : { kitId: kit.id, reviewPlan };
         const creation: AssistantCreation = { id: crypto.randomUUID(), type: materialType === 'studyPlan' ? 'plan' : materialType, title, content: savedContent, created_at: new Date().toISOString() };
         await saveCreation(creation);
         setNotice(materialType === 'flashcards' ? 'Flashcards saved in this Assistant session and Files.' : materialType === 'quiz' ? 'Quiz saved in this Assistant session and Files.' : 'Study plan saved in this Assistant session and Files.');
@@ -1201,16 +1187,17 @@ export default function AiAssistantPage() {
                   </select>
                   {activeCreation && <><button type="button" onClick={() => regenerateCreation(activeCreation)} className="rounded-md border border-border px-2.5 py-2 text-xs hover:bg-secondary">Regenerate</button><button type="button" onClick={() => void renameCreation(activeCreation)} className="rounded-md border border-border px-2.5 py-2 text-xs hover:bg-secondary">Rename</button><button type="button" onClick={() => void deleteCreation(activeCreation)} className="rounded-md border border-border px-2.5 py-2 text-xs text-destructive hover:bg-secondary">Delete</button></>}
                 </div>
-                {activeCreation ? <div className="mt-4">
-                  {activeCreation.type === 'flashcards' && <FlashcardViewer key={activeCreation.id} cards={activeCreationNormalized?.flashcards || []} />}
-                  {activeCreation.type === 'quiz' && <QuizViewer key={activeCreation.id} questions={activeCreationNormalized?.questions || []} answers={quizAnswers} onAnswer={(id, option) => setQuizAnswers(previous => ({ ...previous, [Number(id)]: option }))} />}
-                  {activeCreation.type === 'plan' && <StudyPlanViewer days={activeCreationNormalized?.reviewPlan || []} />}
-                  {activeCreation.type === 'document' && <div className="rounded-lg border border-border bg-card p-4"><p className="text-sm text-muted-foreground">This study material is saved in Files and linked to this session.</p><button type="button" onClick={() => window.location.assign(activeCreation.content?.kitId ? '/kit/' + encodeURIComponent(String(activeCreation.content.kitId)) : '/document/' + encodeURIComponent(String(activeCreation.content?.documentId || '')))} className="mt-3 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Open {activeCreation.content?.kitId ? 'study kit' : 'document'}</button></div>}
-                  {activeCreation.type === 'interactive' && <div className="interactive-material-shell overflow-hidden rounded-xl border border-border bg-background"><div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-3 py-2.5"><h3 className="min-w-0 truncate text-sm font-semibold">{activeCreation.title}</h3><button type="button" onClick={() => setShowInteractiveCode(value => !value)} className="rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-secondary">{showInteractiveCode ? 'Hide code' : 'View code'}</button></div>{interactiveRuntimeFailed && !showInteractiveCode && <p role="alert" className="border-b border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">This item could not be loaded.</p>}{showInteractiveCode ? <pre className="interactive-material-code max-h-[520px] overflow-auto p-4 text-xs leading-5"><code>{generatedInteractiveHtml}</code></pre> : <iframe key={activeCreation.id} ref={interactiveFrameRef} title={activeCreation.title} srcDoc={sanitizeSavedInteractiveHtml(String(activeCreation.content || ''))} sandbox="allow-scripts" className="interactive-material-frame h-[560px] w-full bg-white" />}</div>}
+                {activeCreation ? <div className="mt-4 space-y-3">
+                  <div className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
+                    <button type="button" onClick={() => openCreation(activeCreation)} className="rounded-md border border-border px-2.5 py-2 text-xs hover:bg-secondary">{activeCreation.type === 'document' && activeCreation.content?.documentId ? 'Open in editor' : 'Open in Files'}</button>
+                    <button type="button" onClick={() => regenerateCreation(activeCreation)} className="rounded-md border border-border px-2.5 py-2 text-xs hover:bg-secondary">Regenerate</button>
+                    <button type="button" onClick={() => void renameCreation(activeCreation)} className="rounded-md border border-border px-2.5 py-2 text-xs hover:bg-secondary">Rename</button>
+                    <button type="button" onClick={() => void deleteCreation(activeCreation)} className="rounded-md border border-border px-2.5 py-2 text-xs text-destructive hover:bg-secondary">Delete</button>
+                  </div>
+                  <SavedCreationPreview key={activeCreation.id} creation={activeCreation} onRepairType={(type, content) => repairCreationType(activeCreation, type, content)} />
                 </div> : <p className="mt-3 text-sm text-muted-foreground">Select a saved creation or click New to make another.</p>}
               </div>}
               {creations.length === 0 && <p className="mt-4 text-sm text-muted-foreground">Your saved creations will appear here after you generate study material.</p>}
-              {activeCreation && (activeCreationInvalid || !activeCreation.content || (activeCreation.type === 'interactive' && !String(activeCreation.content).trim())) && <p role="alert" className="mt-3 text-sm text-destructive">This item could not be loaded.</p>}
               {createBusy && <div className="interactive-generation-status mt-4 space-y-2" role="status"><p className="text-sm text-muted-foreground">{createProgress}</p><div className="h-1.5 overflow-hidden rounded-full bg-secondary"><div className="interactive-progress-fill h-full w-2/3 animate-pulse rounded-full bg-primary"/></div></div>}
               
               <p className="mt-4 text-xs text-muted-foreground">Difficulty and wording are calibrated to your profile: age {user?.age ?? 'not set'}, grade {user?.grade || 'not set'}.</p>
