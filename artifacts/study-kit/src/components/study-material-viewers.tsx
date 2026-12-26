@@ -18,13 +18,21 @@ export function FlashcardViewer({ cards, reviewedIds = [], onMarkReviewed, chapt
   const move = (delta: number) => { setIndex(current => (current + delta + cards.length) % cards.length); setFlipped(false); };
   return <div className="mx-auto max-w-3xl">
     <div className="flex items-end justify-between"><div><p className="font-mono text-[10px] uppercase tracking-[.2em] text-primary">Flashcards</p><h2 className="mt-3 font-serif text-3xl tracking-[-.03em]">One card at a time.</h2></div><span className="font-mono text-xs text-muted-foreground">{index + 1} / {cards.length}</span></div>
-    <button type="button" data-flipped={flipped} onClick={() => setFlipped(value => !value)} className="flashcard-card mt-8 relative min-h-[310px] w-full rounded-2xl border p-7 text-left shadow-lg sm:p-12">
-      <span className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-[.18em]"><span>{flipped ? 'Answer' : 'Question'}</span><span>{reviewed ? 'Reviewed' : 'In progress'}</span></span>
-      <span className="flex min-h-[205px] flex-col justify-center"><span className="font-serif text-3xl leading-snug tracking-[-.03em] sm:text-4xl">{flipped ? card.back : card.front}</span>{!flipped && card.hint && <span className="mt-5 text-xs italic opacity-70">Hint: {card.hint}</span>}{flipped && <span className="mt-5 text-[10px] font-semibold uppercase tracking-[.15em]">Answer</span>}</span>
-      <span className="flex items-center justify-between border-t pt-5 text-xs"><span className="inline-flex items-center gap-2 font-semibold"><RotateCcw size={14}/>{flipped ? 'Show question' : 'Flip card'}</span><span>{chapterNames[card.chapterId || ''] || ''}</span></span>
-    </button>
+    <div className="flashcard-scene mt-8">
+      <div className={flipped ? "flashcard-inner is-flipped" : "flashcard-inner"}>
+        <button type="button" onClick={() => setFlipped(false)} className="flashcard-face paper-surface flex flex-col justify-between rounded-2xl p-7 text-left shadow-lg sm:p-12">
+          <span className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-[.18em]"><span>Question</span><span>{reviewed ? 'Reviewed' : 'In progress'}</span></span>
+          <span className="flex min-h-[205px] flex-col justify-center"><span className="font-serif text-3xl leading-snug tracking-[-.03em] sm:text-4xl">{card.front}</span>{card.hint && <span className="mt-5 text-xs italic opacity-70">Hint: {card.hint}</span>}</span>
+          <span className="flex items-center justify-between border-t border-slate-900/10 pt-5 text-xs"><span className="font-semibold">Click to flip</span><span>{chapterNames[card.chapterId || ''] || ''}</span></span>
+        </button>
+        <button type="button" onClick={() => setFlipped(true)} className="flashcard-face flashcard-back flex flex-col justify-between rounded-2xl p-7 text-left shadow-lg sm:p-12">
+          <span className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-[.18em]"><span>Answer</span><span>{reviewed ? 'Reviewed' : 'In progress'}</span></span>
+          <span className="flex min-h-[205px] flex-col justify-center"><span className="font-serif text-3xl leading-snug tracking-[-.03em] sm:text-4xl">{card.back}</span></span>
+          <span className="flex items-center justify-between border-t border-slate-900/10 pt-5 text-xs"><span className="font-semibold">Click to flip back</span><span>{chapterNames[card.chapterId || ''] || ''}</span></span>
+        </button>
+      </div>
+    </div>
     <div className="mt-5 flex items-center justify-center gap-3"><button type="button" onClick={() => move(-1)} className="flex h-10 w-10 items-center justify-center rounded-full border border-border hover:bg-secondary" aria-label="Previous card"><ChevronLeft size={17}/></button>{onMarkReviewed && <button type="button" onClick={() => onMarkReviewed(cardId)} className={reviewed ? 'h-10 rounded-lg border border-border bg-secondary px-5 text-xs font-semibold' : 'h-10 rounded-lg bg-primary px-5 text-xs font-semibold text-primary-foreground'}>{reviewed ? 'Reviewed' : 'Mark as reviewed'}</button>}<button type="button" onClick={() => move(1)} className="flex h-10 w-10 items-center justify-center rounded-full border border-border hover:bg-secondary" aria-label="Next card"><ChevronRight size={17}/></button></div>
-    <p className="mt-6 text-center text-xs text-muted-foreground">Click the card to flip it. Use the arrows to move through the deck.</p>
   </div>;
 }
 
