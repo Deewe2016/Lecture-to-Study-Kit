@@ -902,8 +902,9 @@ export default function AiAssistantPage() {
     const requestText = [instruction, material ? '\n\nSOURCE MATERIAL:\n' + contentWithAnnotations() : '', gradePromptContext].filter(Boolean).join('');
     const combined = requestText.slice(0, 48000);
     const lower = instruction.toLowerCase();
+    const explicitKind = /\b(flash ?cards?|study cards?)\b/.test(lower) ? 'flashcards' : /\b(quiz(?:zes)?|practice tests?|multiple[- ]choice)\b/.test(lower) ? 'quiz' : /\b(study plans?|review plans?|revision plans?|\d+\s*[- ]?day plans?)\b/.test(lower) ? 'studyPlan' : null;
     const interactiveRequest = /\b(interactive|game|simulator|simulation|calculator|drag[- ]and[- ]drop|clickable)\b/.test(lower);
-    const kind = interactiveRequest ? 'interactive' : /\b(flash ?cards?|study cards?)\b/.test(lower) ? 'flashcards' : /\b(quiz(?:zes)?|practice tests?|multiple[- ]choice)\b/.test(lower) ? 'quiz' : /\b(study plans?|review plans?|revision plans?|\d+\s*[- ]?day plans?)\b/.test(lower) ? 'studyPlan' : 'document';
+    const kind = explicitKind || (interactiveRequest ? 'interactive' : 'document');
     setCreateBusy(true); setCreateProgress('Preparing your study material…'); setCreateError(''); setCreateErrorDetail(''); setNotice('');
     try {
       if (kind === 'interactive') {
