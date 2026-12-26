@@ -731,7 +731,7 @@ export default function AiAssistantPage() {
   };
   const beginNewCreation = () => { replaceCreationIdRef.current = ''; setReplaceCreationId(''); setActiveCreationId(''); setCreatePrompt(''); setGeneratedInteractiveHtml(''); setGeneratedInteractiveTitle(''); setCreateError(''); setCreateErrorDetail(''); setCreateProgress(''); };
   const activeCreation = creations.find(item => item.id === activeCreationId) || null;
-  const activeCreationNormalized = normalizeCreationContent(activeCreation);
+  const activeCreationNormalized: any = normalizeCreationContent(activeCreation);
   const activeCreationInvalid = Boolean(activeCreation && (
     (activeCreation.type === 'flashcards' && !Array.isArray(activeCreation.content?.flashcards)) ||
     (activeCreation.type === 'quiz' && !Array.isArray(activeCreation.content?.questions)) ||
@@ -919,7 +919,7 @@ export default function AiAssistantPage() {
         setCreateProgress('Building your interactive activity…');
         const response = await fetch('/api/generate-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction, source: combined, sourceName, sourceFileId, sourceUrl, imageDataUrl: sourceImageDataUrl || undefined, profile: { age: user.age ?? null, grade: user.grade || 'Not provided' }, gradeReport: gradeContext }) });
         const payload = await response.json().catch(() => null);
-        if (!response.ok) throw new Error('Generation failed. Please try again.');
+        if (!response.ok) throw Object.assign(new Error('Generation failed. Please try again.'), { statusCode: response.status, finishReason: payload?.finishReason || payload?.finish_reason || payload?.choices?.[0]?.finish_reason, validationReason: payload?.validationReason || payload?.error || 'Generation endpoint returned an unsuccessful response.' });
         if (payload?.document?.type === 'doc') {
           await saveGeneratedDocument(payload, instruction);
           return;
@@ -953,7 +953,7 @@ export default function AiAssistantPage() {
         });
         const payload = await response.json().catch(() => null);
         const title = String(payload?.title || instruction || sourceName || 'Study Material').slice(0, 120);
-        if (!response.ok || payload?.materialType !== materialType) throw new Error('Generation failed. Please try again.');
+        if (!response.ok || payload?.materialType !== materialType) throw Object.assign(new Error('Generation failed. Please try again.'), { statusCode: response.status, finishReason: payload?.finishReason || payload?.finish_reason || payload?.choices?.[0]?.finish_reason, validationReason: payload?.validationReason || payload?.error || 'The generated material type did not match the requested type.' });
 
         const generatedType = materialType as 'flashcards' | 'quiz' | 'studyPlan';
         const cards = materialType === 'flashcards' && Array.isArray(payload.flashcards)
@@ -965,9 +965,9 @@ export default function AiAssistantPage() {
         const reviewPlan = materialType === 'studyPlan' && Array.isArray(payload.reviewPlan)
           ? payload.reviewPlan.filter((day: any, index: number) => Number(day?.day) === index + 1 && typeof day?.focus === 'string' && day.focus.trim() && Array.isArray(day.tasks) && day.tasks.length >= 2).map((day: any) => ({ ...day, day: Number(day.day), minutes: Number(day.minutes) || 20 }))
           : [];
-        if (materialType === 'flashcards' && cards.length !== payload.flashcards?.length) throw new Error('Generation failed. Please try again.');
-        if (materialType === 'quiz' && questions.length !== payload.questions?.length) throw new Error('Generation failed. Please try again.');
-        if (materialType === 'studyPlan' && reviewPlan.length !== payload.reviewPlan?.length) throw new Error('Generation failed. Please try again.');
+        if (materialType === 'flashcards' && cards.length !== payload.flashcards?.length) throw Object.assign(new Error('Generation failed. Please try again.'), { validationReason: 'Flashcard data failed validation.' });
+        if (materialType === 'quiz' && questions.length !== payload.questions?.length) throw Object.assign(new Error('Generation failed. Please try again.'), { validationReason: 'Quiz question data failed validation.' });
+        if (materialType === 'studyPlan' && reviewPlan.length !== payload.reviewPlan?.length) throw Object.assign(new Error('Generation failed. Please try again.'), { validationReason: 'Study plan data failed validation.' });
 
         const kit: StoredKit & { generatedType: 'flashcards' | 'quiz' | 'studyPlan' } = {
           id: crypto.randomUUID(), title,
