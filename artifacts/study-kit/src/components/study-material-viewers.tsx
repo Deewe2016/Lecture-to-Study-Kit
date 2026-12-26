@@ -1,0 +1,51 @@
+import { useEffect, useState } from 'react';
+import { ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
+
+export type FlashcardItem = { id?: string; front: string; back: string; hint?: string | null; chapterId?: string };
+export type QuizQuestion = { id?: string; prompt: string; options: string[]; answer: number; explanation: string; difficulty?: string };
+export type PlanDay = { day: number; label?: string; focus: string; tasks: string[]; minutes?: number };
+
+export function FlashcardViewer({ cards, reviewedIds = [], onMarkReviewed, chapterNames = {} }: {
+  cards: FlashcardItem[]; reviewedIds?: string[]; onMarkReviewed?: (id: string) => void; chapterNames?: Record<string, string>;
+}) {
+  const [index, setIndex] = useState(0);
+  const [flipped, setFlipped] = useState(false);
+  useEffect(() => { setIndex(0); setFlipped(false); }, [cards]);
+  if (!cards.length) return <p className="text-sm text-muted-foreground">No flashcards are available.</p>;
+  const card = cards[Math.min(index, cards.length - 1)];
+  const cardId = String(card.id || index);
+  const reviewed = reviewedIds.includes(cardId);
+  const move = (delta: number) => { setIndex(current => (current + delta + cards.length) % cards.length); setFlipped(false); };
+  return <div className="mx-auto max-w-3xl">
+    <div className="flex items-end justify-between"><div><p className="font-mono text-[10px] uppercase tracking-[.2em] text-primary">Flashcards</p><h2 className="mt-3 font-serif text-3xl tracking-[-.03em]">One card at a time.</h2></div><span className="font-mono text-xs text-muted-foreground">{index + 1} / {cards.length}</span></div>
+    <button type="button" data-flipped={flipped} onClick={() => setFlipped(value => !value)} className="flashcard-card mt-8 relative min-h-[310px] w-full rounded-2xl border p-7 text-left shadow-lg sm:p-12">
+      <span className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-[.18em]"><span>{flipped ? 'Answer' : 'Question'}</span><span>{reviewed ? 'Reviewed' : 'In progress'}</span></span>
+      <span className="flex min-h-[205px] flex-col justify-center"><span className="font-serif text-3xl leading-snug tracking-[-.03em] sm:text-4xl">{flipped ? card.back : card.front}</span>{!flipped && card.hint && <span className="mt-5 text-xs italic opacity-70">Hint: {card.hint}</span>}{flipped && <span className="mt-5 text-[10px] font-semibold uppercase tracking-[.15em]">Answer</span>}</span>
+      <span className="flex items-center justify-between border-t pt-5 text-xs"><span className="inline-flex items-center gap-2 font-semibold"><RotateCcw size={14}/>{flipped ? 'Show question' : 'Flip card'}</span><span>{chapterNames[card.chapterId || ''] || ''}</span></span>
+    </button>
+    <div className="mt-5 flex items-center justify-center gap-3"><button type="button" onClick={() => move(-1)} className="flex h-10 w-10 items-center justify-center rounded-full border border-border hover:bg-secondary" aria-label="Previous card"><ChevronLeft size={17}/></button>{onMarkReviewed && <button type="button" onClick={() => onMarkReviewed(cardId)} className={reviewed ? 'h-10 rounded-lg border border-border bg-secondary px-5 text-xs font-semibold' : 'h-10 rounded-lg bg-primary px-5 text-xs font-semibold text-primary-foreground'}>{reviewed ? 'Reviewed' : 'Mark as reviewed'}</button>}<button type="button" onClick={() => move(1)} className="flex h-10 w-10 items-center justify-center rounded-full border border-border hover:bg-secondary" aria-label="Next card"><ChevronRight size={17}/></button></div>
+    <p className="mt-6 text-center text-xs text-muted-foreground">Click the card to flip it. Use the arrows to move through the deck.</p>
+  </div>;
+}
+
+export function QuizViewer({ questions, answers = {}, onAnswer }: { questions: QuizQuestion[]; answers?: Record<string, number>; onAnswer?: (id: string, index: number) => void }) {
+  const [index, setIndex] = useState(0);
+  const [submitted, setSubmitted] = useState(false);
+  useEffect(() => { setIndex(0); setSubmitted(false); }, [questions]);
+  if (!questions.length) return <p className="text-sm text-muted-foreground">No quiz questions are available.</p>;
+  const question = questions[Math.min(index, questions.length - 1)];
+  const id = String(question.id || index);
+  const selected = answers[id];
+  const score = questions.filter((item, i) => answers[String(item.id || i)] === item.answer).length;
+  const choose = (option: number) => { if (!submitted) onAnswer?.(id, option); };
+  const move = (delta: number) => { setIndex(current => (current + delta + questions.length) % questions.length); setSubmitted(false); };
+  return <div className="mx-auto max-w-3xl"><div className="flex items-end justify-between"><div><p className="font-mono text-[10px] uppercase tracking-[.2em] text-primary">Practice quiz</p><h2 className="mt-3 font-serif text-3xl tracking-[-.03em]">Check your understanding.</h2></div><span className="rounded-full border border-border px-3 py-1.5 font-mono text-[10px] text-muted-foreground">Score {score}/{questions.length}</span></div>
+    <section className="mt-8 rounded-2xl border border-border bg-card p-6 sm:p-9"><div className="flex items-center justify-between"><span className="font-mono text-xs text-primary">Question {index + 1} of {questions.length}</span><span className="text-[10px] uppercase tracking-[.14em] text-muted-foreground">{question.difficulty || 'Practice'}</span></div><h3 className="mt-8 font-serif text-2xl leading-snug sm:text-3xl">{question.prompt}</h3><div className="mt-8 space-y-2.5">{question.options.map((option, i) => <button key={i} type="button" onClick={() => choose(i)} className={selected === i ? 'flex w-full items-center gap-3 rounded-lg border border-primary bg-primary/10 p-3.5 text-left text-sm' : 'flex w-full items-center gap-3 rounded-lg border border-border p-3.5 text-left text-sm hover:bg-secondary'}><span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-muted-foreground/40 font-mono text-[10px]">{String.fromCharCode(65+i)}</span>{option}</button>)}</div>{submitted && <div className="mt-6 rounded-lg border border-primary/20 bg-primary/[.06] p-4 text-sm leading-6 text-muted-foreground"><strong className="text-foreground">Why:</strong> {question.explanation}</div>}<div className="mt-7 flex justify-between border-t border-border pt-5"><button type="button" onClick={() => move(-1)} className="text-xs text-muted-foreground hover:text-foreground">Previous</button>{submitted ? <button type="button" onClick={() => move(1)} className="rounded-lg bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground">Next question</button> : <button type="button" disabled={selected === undefined} onClick={() => setSubmitted(true)} className="rounded-lg bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground disabled:opacity-40">Check answer</button>}</div></section></div>;
+}
+
+export function StudyPlanViewer({ days, completedTasks = [], onToggleTask }: { days: PlanDay[]; completedTasks?: string[]; onToggleTask?: (task: string) => void }) {
+  if (!days.length) return <p className="text-sm text-muted-foreground">No study-plan days are available.</p>;
+  const tasks = days.flatMap(day => day.tasks || []);
+  const done = tasks.filter(task => completedTasks.includes(task)).length;
+  return <div className="mx-auto max-w-4xl"><div className="flex items-end justify-between"><div><p className="font-mono text-[10px] uppercase tracking-[.2em] text-primary">Study plan</p><h2 className="mt-3 font-serif text-3xl tracking-[-.03em]">A clear path forward.</h2></div><span className="font-mono text-xs text-muted-foreground">{done}/{tasks.length} tasks</span></div><div className="mt-8 space-y-3">{days.map(day => <section key={day.day} className={day.day === 1 ? 'rounded-xl border border-primary/40 bg-primary/[.05] p-5' : 'rounded-xl border border-border bg-card p-5'}><div className="flex flex-col gap-4 sm:flex-row sm:items-start"><div className="sm:w-44"><span className="font-mono text-xs text-primary">DAY {day.day}</span><h3 className="mt-1 font-semibold">{day.label || 'Study session'}</h3><p className="mt-1 text-xs text-muted-foreground">{day.minutes || 20} min</p></div><div className="min-w-0 flex-1"><p className="font-semibold">{day.focus}</p><div className="mt-3 space-y-2">{(day.tasks || []).map((task, i) => <label key={i} className="flex items-start gap-3 text-sm leading-6"><input type="checkbox" checked={completedTasks.includes(task)} onChange={() => onToggleTask?.(task)} disabled={!onToggleTask} className="mt-1 accent-primary"/><span className={completedTasks.includes(task) ? 'text-muted-foreground line-through' : ''}>{task}</span></label>)}</div></div></div></section>)}</div></div>;
+}
