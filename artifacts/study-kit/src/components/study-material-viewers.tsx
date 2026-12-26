@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 export type FlashcardItem = { id?: string; front: string; back: string; hint?: string | null; chapterId?: string };
 export type QuizQuestion = { id?: string; prompt: string; options: string[]; answer: number; explanation: string; difficulty?: string };
