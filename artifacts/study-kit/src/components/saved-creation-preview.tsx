@@ -114,13 +114,16 @@ export default function SavedCreationPreview({ creation, onRepairType }: Props) 
     const content = creation.content && typeof creation.content === 'object' ? creation.content : {};
     const token = getAccessToken();
     const authHeaders = { apikey: SUPABASE_ANON_KEY, ...(token ? { Authorization: 'Bearer ' + token } : {}) };
-    const needsLoad = Boolean(content.kitId || content.documentId || content.fileId || content.studyKitId);
+    const kitId = content.kitId || content.studyKitId || content.kit_id;
+    const documentId = content.documentId || content.document_id;
+    const fileId = content.fileId || content.file_id;
+    const needsLoad = Boolean(kitId || documentId || fileId);
     if (!needsLoad) { setLoaded({}); setLoading(false); setFailed(false); return; }
     setLoading(true); setFailed(false); setLoaded({});
     const load = async () => {
       const result: Loaded = {};
-      if (content.kitId || content.studyKitId) {
-        const id = String(content.kitId || content.studyKitId);
+      if (kitId) {
+        const id = String(kitId);
         const local = (await loadKits()).find(item => item.id === id);
         if (local) result.kit = local;
         else {
@@ -132,15 +135,15 @@ export default function SavedCreationPreview({ creation, onRepairType }: Props) 
           result.kit = data as StoredKit;
         }
       }
-      if (content.documentId) {
-        const response = await fetch(SUPABASE_URL + '/rest/v1/documents?id=eq.' + encodeURIComponent(String(content.documentId)) + '&select=id,title,content&limit=1', { headers: authHeaders });
+      if (documentId) {
+        const response = await fetch(SUPABASE_URL + '/rest/v1/documents?id=eq.' + encodeURIComponent(String(documentId)) + '&select=id,title,content&limit=1', { headers: authHeaders });
         if (!response.ok) throw new Error('Could not load document');
         const rows = await response.json();
         if (!rows?.[0]) throw new Error('Document not found');
         result.document = rows[0];
       }
-      if (content.fileId) {
-        const response = await fetch(SUPABASE_URL + '/rest/v1/files?id=eq.' + encodeURIComponent(String(content.fileId)) + '&select=id,name,storage_path,type&limit=1', { headers: authHeaders });
+      if (fileId) {
+        const response = await fetch(SUPABASE_URL + '/rest/v1/files?id=eq.' + encodeURIComponent(String(fileId)) + '&select=id,name,storage_path,type&limit=1', { headers: authHeaders });
         if (!response.ok) throw new Error('Could not load file');
         const rows = await response.json();
         const file = rows?.[0];
