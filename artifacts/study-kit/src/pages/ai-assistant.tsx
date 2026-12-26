@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useRef, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'wouter';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
@@ -687,10 +687,11 @@ export default function AiAssistantPage() {
     setActiveCreationId(latest?.id || '');
     if (!user?.id) throw new Error('Please sign in to save Assistant history.');
     if (!activeSessionId) {
-      await createAssistantSession(gradeResult && rubric ? 'grade' : 'create', sessionTitle || sourceName || 'Study session', { creations: nextCreations });
+      await createAssistantSession(gradeResult && rubric ? 'grade' : 'create', sessionTitle || sourceName || 'Study session', { creations: nextCreations, result: { activeCreationId: latest?.id || '' } });
       return;
     }
-    const payload = { ...sessionPayload(), creations: nextCreations };
+    const current = sessionPayload();
+    const payload = { ...current, result: { ...(current.result as Record<string, unknown>), activeCreationId: latest?.id || '' }, creations: nextCreations };
     const response = await authenticatedFetch(sessionUrl + '?id=eq.' + encodeURIComponent(activeSessionId) + '&user_id=eq.' + encodeURIComponent(user.id), { method: 'PATCH', headers: sessionHeaders(), body: JSON.stringify(payload) });
     if (!response.ok) { setSessionSaveStatus('error'); throw new Error('Could not save this creation to the session.'); }
     const updatedAt = new Date().toISOString();
@@ -732,11 +733,11 @@ export default function AiAssistantPage() {
   };
   const beginNewCreation = () => { replaceCreationIdRef.current = ''; setReplaceCreationId(''); setActiveCreationId(''); setCreatePrompt(''); setGeneratedInteractiveHtml(''); setGeneratedInteractiveTitle(''); setCreateError(''); setCreateErrorDetail(''); setCreateProgress(''); };
   const activeCreation = creations.find(item => item.id === activeCreationId) || null;
-  const activeCreationNormalized: any = normalizeCreationContent(activeCreation);
+  const activeCreationNormalized: any = useMemo(() => normalizeCreationContent(activeCreation), [activeCreation]);
   const activeCreationInvalid = Boolean(activeCreation && (
-    (activeCreation.type === 'flashcards' && !Array.isArray(activeCreation.content?.flashcards)) ||
-    (activeCreation.type === 'quiz' && !Array.isArray(activeCreation.content?.questions)) ||
-    (activeCreation.type === 'plan' && !Array.isArray(activeCreation.content?.reviewPlan)) ||
+    (activeCreation.type === 'flashcards' && !Array.isArray(activeCreationNormalized?.flashcards)) ||
+    (activeCreation.type === 'quiz' && !Array.isArray(activeCreationNormalized?.questions)) ||
+    (activeCreation.type === 'plan' && !Array.isArray(activeCreationNormalized?.reviewPlan)) ||
     (activeCreation.type === 'document' && !activeCreation.content?.documentId && !activeCreation.content?.kitId) ||
     (activeCreation.type === 'interactive' && typeof activeCreation.content !== 'string')
   ));
@@ -1198,8 +1199,8 @@ export default function AiAssistantPage() {
                   {activeCreation && <><button type="button" onClick={() => regenerateCreation(activeCreation)} className="rounded-md border border-border px-2.5 py-2 text-xs hover:bg-secondary">Regenerate</button><button type="button" onClick={() => void renameCreation(activeCreation)} className="rounded-md border border-border px-2.5 py-2 text-xs hover:bg-secondary">Rename</button><button type="button" onClick={() => void deleteCreation(activeCreation)} className="rounded-md border border-border px-2.5 py-2 text-xs text-destructive hover:bg-secondary">Delete</button></>}
                 </div>
                 {activeCreation ? <div className="mt-4">
-                  {activeCreation.type === 'flashcards' && <FlashcardViewer cards={activeCreationNormalized?.flashcards || []} />}
-                  {activeCreation.type === 'quiz' && <QuizViewer questions={activeCreationNormalized?.questions || []} answers={quizAnswers} onAnswer={(id, option) => setQuizAnswers(previous => ({ ...previous, [Number(id)]: option }))} />}
+                  {activeCreation.type === 'flashcards' && <FlashcardViewer key={activeCreation.id} cards={activeCreationNormalized?.flashcards || []} />}
+                  {activeCreation.type === 'quiz' && <QuizViewer key={activeCreation.id} questions={activeCreationNormalized?.questions || []} answers={quizAnswers} onAnswer={(id, option) => setQuizAnswers(previous => ({ ...previous, [Number(id)]: option }))} />}
                   {activeCreation.type === 'plan' && <StudyPlanViewer days={activeCreationNormalized?.reviewPlan || []} />}
                   {activeCreation.type === 'document' && <div className="rounded-lg border border-border bg-card p-4"><p className="text-sm text-muted-foreground">This study material is saved in Files and linked to this session.</p><button type="button" onClick={() => window.location.assign(activeCreation.content?.kitId ? '/kit/' + encodeURIComponent(String(activeCreation.content.kitId)) : '/document/' + encodeURIComponent(String(activeCreation.content?.documentId || '')))} className="mt-3 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Open {activeCreation.content?.kitId ? 'study kit' : 'document'}</button></div>}
                   {activeCreation.type === 'interactive' && <div className="interactive-material-shell overflow-hidden rounded-xl border border-border bg-background"><div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-3 py-2.5"><h3 className="min-w-0 truncate text-sm font-semibold">{activeCreation.title}</h3><button type="button" onClick={() => setShowInteractiveCode(value => !value)} className="rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-secondary">{showInteractiveCode ? 'Hide code' : 'View code'}</button></div>{interactiveRuntimeFailed && !showInteractiveCode && <p role="alert" className="border-b border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">This item could not be loaded.</p>}{showInteractiveCode ? <pre className="interactive-material-code max-h-[520px] overflow-auto p-4 text-xs leading-5"><code>{generatedInteractiveHtml}</code></pre> : <iframe key={activeCreation.id} ref={interactiveFrameRef} title={activeCreation.title} srcDoc={sanitizeSavedInteractiveHtml(String(activeCreation.content || ''))} sandbox="allow-scripts" className="interactive-material-frame h-[560px] w-full bg-white" />}</div>}
