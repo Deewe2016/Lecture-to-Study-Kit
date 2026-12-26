@@ -725,7 +725,7 @@ export default function AiAssistantPage() {
   };
   const openCreation = (creation: AssistantCreation) => {
     const content = creation.content && typeof creation.content === 'object' ? creation.content : {};
-    if (content.documentId) window.location.assign('/document/' + encodeURIComponent(String(content.documentId)));
+    if (content.documentId || content.document_id) window.location.assign('/document/' + encodeURIComponent(String(content.documentId || content.document_id)));
     else if (content.kitId || content.studyKitId || content.kit_id) window.location.assign('/files');
     else if (content.fileId || content.file_id) window.location.assign('/files?fileId=' + encodeURIComponent(String(content.fileId || content.file_id)));
     else window.location.assign('/files');
