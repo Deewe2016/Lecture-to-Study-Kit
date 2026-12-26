@@ -382,6 +382,7 @@ export default function AiAssistantPage() {
   const [createBusy, setCreateBusy] = useState(false);
   const [createProgress, setCreateProgress] = useState('');
   const [createError, setCreateError] = useState('');
+  const [createErrorDetail, setCreateErrorDetail] = useState('');
   const [generatedInteractiveHtml, setGeneratedInteractiveHtml] = useState('');
   const interactiveFrameRef = useRef<HTMLIFrameElement>(null);
   const [interactiveRuntimeFailed, setInteractiveRuntimeFailed] = useState(false);
@@ -435,7 +436,7 @@ export default function AiAssistantPage() {
     type: assistantTab === 'create' ? 'create' : 'grade',
     file_name: sourceName || null,
     rubric,
-    result: { ...(sessions.find(item => item.id === activeSessionId)?.result || {}), gradeResult, gradeCompletedAt, sourceText, sourceImageDataUrl, annotationContext, sourceFileId, sourceUrl, reportAssignmentName, createPrompt, generatedInteractiveHtml: null, generatedInteractiveTitle, useGradeReport },
+    result: { ...(sessions.find(item => item.id === activeSessionId)?.result || {}), gradeResult, gradeCompletedAt, sourceText, sourceImageDataUrl, annotationContext, sourceFileId, sourceUrl, reportAssignmentName, createPrompt, generatedInteractiveHtml: null, generatedInteractiveTitle, useGradeReport, assistantTab, activeCreationId },
     chat_messages: chatMessages,
     creations,
   });
@@ -491,7 +492,7 @@ export default function AiAssistantPage() {
     return created;
   };
   const openSession = async (session: AssistantSession) => {
-    setSessionLoading(true); setError(''); setActiveSessionId(session.id); setSessionTitle(session.title); setAssistantTab(session.rubric && session.result?.gradeResult ? 'grade' : session.type);
+    setSessionLoading(true); setError(''); setCreateError(''); setCreateErrorDetail(''); setActiveSessionId(session.id); setSessionTitle(session.title); setAssistantTab(session.result?.assistantTab || (session.rubric && session.result?.gradeResult ? 'grade' : session.type));
     const result = session.result || {};
     setSourceName(session.file_name || ''); setSourceText(String(result.sourceText || '')); setSourceImageDataUrl(String(result.sourceImageDataUrl || ''));
     setAnnotationContext(String(result.annotationContext || '')); setSourceFileId(String(result.sourceFileId || '')); setSourceUrl(String(result.sourceUrl || ''));
@@ -505,7 +506,7 @@ export default function AiAssistantPage() {
       : null;
     const savedCreations = storedCreations.length ? storedCreations : legacyCreation ? [legacyCreation] : [];
     setCreations(savedCreations);
-    const latestCreation = savedCreations.slice().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
+    const latestCreation = savedCreations.find(item => item.id === String(result.activeCreationId || '')) || savedCreations.slice().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
     setActiveCreationId(latestCreation?.id || '');
     setGeneratedInteractiveHtml(latestCreation?.type === 'interactive' ? sanitizeSavedInteractiveHtml(String(latestCreation.content || '')) : '');
     setGeneratedInteractiveTitle(latestCreation?.type === 'interactive' ? latestCreation.title : '');
@@ -514,13 +515,17 @@ export default function AiAssistantPage() {
     setChatMessages(Array.isArray(session.chat_messages) ? session.chat_messages : []); setChatInput('');
     setNotice(''); setSessionSaveStatus('saved'); setAskPanelOpen(Boolean(session.chat_messages?.length));
     localStorage.setItem('flexus-last-assistant-session-' + session.user_id, session.id);
+    const restoredUrl = new URL(window.location.href); restoredUrl.searchParams.set('session', session.id); restoredUrl.searchParams.set('tab', session.result?.assistantTab || session.type); restoredUrl.searchParams.delete('sessionId'); window.history.replaceState({}, '', restoredUrl.toString());
     setSessionLoading(false);
   };
   const startNewSession = () => {
+    setError(''); setCreateError(''); setCreateErrorDetail('');
+    if (user?.id) localStorage.removeItem('flexus-last-assistant-session-' + user.id);
+    const emptyUrl = new URL(window.location.href); emptyUrl.searchParams.delete('session'); emptyUrl.searchParams.delete('sessionId'); emptyUrl.searchParams.delete('tab'); window.history.replaceState({}, '', emptyUrl.toString());
     setActiveSessionId(''); setSessionTitle(''); setSessionMenuId('');
     setSourceText(''); setSourceImageDataUrl(''); setSourceName(''); setSourceFileId(''); setSourceUrl(''); setAnnotationContext('');
     setRubric(null); setGradeResult(null); setGradeCompletedAt(''); setReportAssignmentName(''); setChatMessages([]); setChatInput('');
-    setCreatePrompt(''); setGeneratedInteractiveHtml(''); setGeneratedInteractiveTitle(''); setCreations([]); setActiveCreationId(''); replaceCreationIdRef.current = ''; setReplaceCreationId(''); setUseGradeReport(true); setFlashcardIndex(0); setFlashcardFlipped(false); setQuizAnswers({}); setError(''); setNotice(''); setSessionSaveStatus('');
+    setCreatePrompt(''); setGeneratedInteractiveHtml(''); setGeneratedInteractiveTitle(''); setCreations([]); setActiveCreationId(''); replaceCreationIdRef.current = ''; setReplaceCreationId(''); setUseGradeReport(true); setFlashcardIndex(0); setFlashcardFlipped(false); setQuizAnswers({}); setError(''); setCreateError(''); setCreateErrorDetail(''); setNotice(''); setSessionSaveStatus('');
     setAssistantTab('grade');
   };
   const renameSession = async (session: AssistantSession) => {
@@ -565,10 +570,13 @@ export default function AiAssistantPage() {
     let active = true;
     void refreshSessions().then(rows => {
       if (!active || !rows.length) return;
-      const requested = new URLSearchParams(window.location.search).get('sessionId');
+      setError(''); setCreateError(''); setCreateErrorDetail('');
+      const params = new URLSearchParams(window.location.search);
+      const requested = params.get('session') || params.get('sessionId');
       const lastId = requested || localStorage.getItem('flexus-last-assistant-session-' + user.id);
-      const last = rows.find(item => item.id === lastId) || rows[0];
-      if (last && !new URLSearchParams(window.location.search).get('gradeReportId')) void openSession(last);
+      const last = lastId ? rows.find(item => item.id === lastId) : undefined;
+      if (last && !params.get('gradeReportId')) void openSession(last);
+      else if (lastId && !last) { localStorage.removeItem('flexus-last-assistant-session-' + user.id); const clearedUrl = new URL(window.location.href); clearedUrl.searchParams.delete('session'); clearedUrl.searchParams.delete('sessionId'); window.history.replaceState({}, '', clearedUrl.toString()); startNewSession(); }
     }).catch(() => { if (active) setSessionSaveStatus('error'); });
     return () => { active = false; };
   }, [user?.id]);
@@ -682,7 +690,7 @@ export default function AiAssistantPage() {
     setSessionSaveStatus('saved');
   };
   const selectCreation = (creation: AssistantCreation) => {
-    setActiveCreationId(creation.id);
+    setCreateError(''); setCreateErrorDetail(''); setActiveCreationId(creation.id);
     setFlashcardIndex(0); setFlashcardFlipped(false); setQuizAnswers({});
     setGeneratedInteractiveHtml(creation.type === 'interactive' ? sanitizeSavedInteractiveHtml(String(creation.content || '')) : '');
     setGeneratedInteractiveTitle(creation.type === 'interactive' ? creation.title : '');
@@ -714,7 +722,7 @@ export default function AiAssistantPage() {
     setCreatePrompt(prompt);
     void createStudyMaterial(prompt);
   };
-  const beginNewCreation = () => { replaceCreationIdRef.current = ''; setReplaceCreationId(''); setActiveCreationId(''); setCreatePrompt(''); setGeneratedInteractiveHtml(''); setGeneratedInteractiveTitle(''); setCreateError(''); setCreateProgress(''); };
+  const beginNewCreation = () => { replaceCreationIdRef.current = ''; setReplaceCreationId(''); setActiveCreationId(''); setCreatePrompt(''); setGeneratedInteractiveHtml(''); setGeneratedInteractiveTitle(''); setCreateError(''); setCreateErrorDetail(''); setCreateProgress(''); };
   const activeCreation = creations.find(item => item.id === activeCreationId) || null;
   const activeCreationNormalized = normalizeCreationContent(activeCreation);
   const activeCreationInvalid = Boolean(activeCreation && (
@@ -898,7 +906,7 @@ export default function AiAssistantPage() {
     const lower = instruction.toLowerCase();
     const interactiveRequest = /\b(interactive|game|simulator|simulation|calculator|drag[- ]and[- ]drop|clickable)\b/.test(lower);
     const kind = interactiveRequest ? 'interactive' : /\b(flash ?cards?|study cards?)\b/.test(lower) ? 'flashcards' : /\b(quiz(?:zes)?|practice tests?|multiple[- ]choice)\b/.test(lower) ? 'quiz' : /\b(study plans?|review plans?|revision plans?|\d+\s*[- ]?day plans?)\b/.test(lower) ? 'studyPlan' : 'document';
-    setCreateBusy(true); setCreateProgress('Preparing your study material…'); setCreateError(''); setNotice('');
+    setCreateBusy(true); setCreateProgress('Preparing your study material…'); setCreateError(''); setCreateErrorDetail(''); setNotice('');
     try {
       if (kind === 'interactive') {
         setCreateProgress('Building your interactive activity…');
@@ -1152,8 +1160,8 @@ export default function AiAssistantPage() {
         </aside>
         <section className="min-w-0 space-y-5">
           <div className="flex gap-2 border-b border-border pb-2">
-            <button type="button" onClick={() => setAssistantTab('grade')} aria-pressed={assistantTab === 'grade'} className={assistantTab === 'grade' ? 'rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground' : 'rounded-lg px-4 py-2 text-sm font-semibold text-muted-foreground hover:bg-secondary'}>Grade</button>
-            <button type="button" onClick={() => setAssistantTab('create')} aria-pressed={assistantTab === 'create'} className={assistantTab === 'create' ? 'rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground' : 'rounded-lg px-4 py-2 text-sm font-semibold text-muted-foreground hover:bg-secondary'}>Create</button>
+            <button type="button" onClick={() => { setCreateError(''); setCreateErrorDetail(''); setAssistantTab('grade'); }} aria-pressed={assistantTab === 'grade'} className={assistantTab === 'grade' ? 'rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground' : 'rounded-lg px-4 py-2 text-sm font-semibold text-muted-foreground hover:bg-secondary'}>Grade</button>
+            <button type="button" onClick={() => { setCreateError(''); setCreateErrorDetail(''); setAssistantTab('create'); }} aria-pressed={assistantTab === 'create'} className={assistantTab === 'create' ? 'rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground' : 'rounded-lg px-4 py-2 text-sm font-semibold text-muted-foreground hover:bg-secondary'}>Create</button>
           </div>
           {assistantTab === 'create' ? (
             <section className="rounded-xl border border-border bg-card p-5">
@@ -1172,7 +1180,7 @@ export default function AiAssistantPage() {
                 <button type="button" onClick={() => void createStudyMaterial()} disabled={createBusy || (!createPrompt.trim() && !sourceText.trim() && !sourceImageDataUrl)} className="focus-ring inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-5 text-sm font-semibold text-primary-foreground disabled:opacity-50">{createBusy ? <Loader2 size={15} className="animate-spin"/> : <FileText size={15}/>} {createBusy ? 'Generating…' : 'Generate'}</button>
               </div>
               {createBusy && <div className="interactive-generation-status mt-4 space-y-2" role="status"><p className="text-sm text-muted-foreground">{createProgress}</p><div className="h-1.5 overflow-hidden rounded-full bg-secondary"><div className="interactive-progress-fill h-full w-2/3 animate-pulse rounded-full bg-primary"/></div></div>}
-              {createError && <p role="alert" className="mt-3 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{createError}</p>}
+              {createError && <div role="alert" className="mt-3 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"><p>{createError}</p>{createErrorDetail && <p className="mt-1 text-xs opacity-80">{createErrorDetail}</p>}</div>}
               {creations.length > 0 && <div className="mt-5 rounded-lg border border-border bg-background p-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <label className="text-xs font-semibold text-muted-foreground" htmlFor="assistant-creation-select">Saved creations</label>
