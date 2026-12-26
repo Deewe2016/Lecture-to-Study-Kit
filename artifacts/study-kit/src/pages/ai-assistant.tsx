@@ -393,7 +393,7 @@ export default function AiAssistantPage() {
     type: assistantTab === 'create' ? 'create' : 'grade',
     file_name: sourceName || null,
     rubric,
-    result: { gradeResult, gradeCompletedAt, sourceText, sourceImageDataUrl, annotationContext, sourceFileId, sourceUrl, reportAssignmentName, createPrompt, generatedInteractiveHtml, generatedInteractiveTitle },
+    result: { ...(sessions.find(item => item.id === activeSessionId)?.result || {}), gradeResult, gradeCompletedAt, sourceText, sourceImageDataUrl, annotationContext, sourceFileId, sourceUrl, reportAssignmentName, createPrompt, generatedInteractiveHtml, generatedInteractiveTitle },
     chat_messages: chatMessages,
   });
   const refreshSessions = async () => {
