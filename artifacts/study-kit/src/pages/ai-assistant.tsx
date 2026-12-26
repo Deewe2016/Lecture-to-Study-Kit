@@ -407,7 +407,36 @@ export default function AiAssistantPage() {
   const createAssistantSession = async (type: 'grade' | 'create', title: string, patch: Record<string, unknown> = {}) => {
     if (!user?.id) throw new Error('Please sign in to save Assistant history.');
     setSessionSaveStatus('saving');
-    const response = await authenticatedFetch(sessionUrl + '?select=*', { method: 'POST', headers: { ...sessionHeaders(), Prefer: 'return=representation' }, body: JSON.stringify({ ...sessionPayload(), ...patch, user_id: user.id, type, title }) });
+    const currentPayload = sessionPayload();
+    const mergedPayload = {
+      ...currentPayload,
+      ...patch,
+      result: {
+        ...(currentPayload.result as Record<string, unknown>),
+        ...((patch.result || {}) as Record<string, unknown>),
+      },
+      user_id: user.id,
+      type,
+      title,
+    };
+
+    // Keep generated material in the session the student is already using.
+    // This preserves its grading result, rubric, source file, and chat history.
+    if (activeSessionId) {
+      const response = await authenticatedFetch(
+        sessionUrl + '?id=eq.' + encodeURIComponent(activeSessionId) + '&user_id=eq.' + encodeURIComponent(user.id),
+        { method: 'PATCH', headers: sessionHeaders(), body: JSON.stringify(mergedPayload) },
+      );
+      if (!response.ok) { setSessionSaveStatus('error'); throw new Error('Could not update this Assistant session.'); }
+      const updated = { ...mergedPayload, id: activeSessionId, created_at: sessions.find(item => item.id === activeSessionId)?.created_at || new Date().toISOString(), updated_at: new Date().toISOString() } as AssistantSession;
+      setSessionTitle(title);
+      setSessions(previous => previous.map(item => item.id === activeSessionId ? updated : item).sort((a, b) => b.updated_at.localeCompare(a.updated_at)));
+      localStorage.setItem('flexus-last-assistant-session-' + user.id, activeSessionId);
+      setSessionSaveStatus('saved');
+      return updated;
+    }
+
+    const response = await authenticatedFetch(sessionUrl + '?select=*', { method: 'POST', headers: { ...sessionHeaders(), Prefer: 'return=representation' }, body: JSON.stringify(mergedPayload) });
     const rows = await response.json().catch(() => []);
     if (!response.ok || !rows?.[0]?.id) { setSessionSaveStatus('error'); throw new Error('Could not save this Assistant session.'); }
     const created = rows[0] as AssistantSession;
@@ -993,7 +1022,7 @@ export default function AiAssistantPage() {
           <div className="mt-2 space-y-1">{sessions.map(session => <div key={session.id} className={`relative rounded-lg ${activeSessionId === session.id ? 'bg-secondary' : 'hover:bg-secondary/70'}`}>
             <button type="button" onClick={() => void openSession(session)} className="w-full min-w-0 px-3 py-2.5 pr-9 text-left"><span className="block truncate text-xs font-medium">{session.title}</span><span className="mt-1 flex items-center gap-2 text-[10px] text-muted-foreground"><span className="rounded border border-border px-1.5 py-0.5">{session.type === 'grade' ? 'Grade' : 'Create'}</span>{session.type === 'grade' && typeof session.result?.gradeResult?.score === 'number' ? <span>{session.result.gradeResult.score}%</span> : null}<span>{new Date(session.updated_at).toLocaleDateString()}</span></span></button>
             <button type="button" onClick={() => setSessionMenuId(sessionMenuId === session.id ? '' : session.id)} aria-label="Session options" className="absolute right-1 top-2 rounded-md p-1.5 text-muted-foreground hover:bg-background"><MoreHorizontal size={15}/></button>
-            {sessionMenuId === session.id && <div className="absolute right-2 top-9 z-30 w-40 rounded-lg border border-border bg-card p-1 shadow-xl"><button type="button" onClick={() => void renameSession(session)} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><Pencil size={13}/> Rename</button>{session.type === 'grade' && <button type="button" onClick={() => void addSessionToFiles(session)} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><FileText size={13}/> Add to Files</button>}<button type="button" onClick={() => void deleteSession(session)} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs text-red-300 hover:bg-secondary"><Trash2 size={13}/> Delete</button></div>}
+            {sessionMenuId === session.id && <div className="absolute right-2 top-9 z-30 w-40 rounded-lg border border-border bg-card p-1 shadow-xl"><button type="button" onClick={() => void renameSession(session)} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><Pencil size={13}/> Rename</button>{session.type === 'grade' && <button type="button" onClick={() => void addSessionToFiles(session)} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><FileText size={13}/> Add to Files</button>}{session.result?.createdDocumentId && <button type="button" onClick={() => window.location.assign('/document/' + encodeURIComponent(String(session.result.createdDocumentId)))} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><FileText size={13}/> Open study material</button>}{session.result?.createdKitId && <button type="button" onClick={() => window.location.assign('/kit/' + encodeURIComponent(String(session.result.createdKitId)))} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><FileText size={13}/> Open study material</button>}<button type="button" onClick={() => void deleteSession(session)} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs text-red-300 hover:bg-secondary"><Trash2 size={13}/> Delete</button></div>}
           </div>)}{!sessions.length && <p className="px-2 py-4 text-xs leading-5 text-muted-foreground">Your saved Assistant sessions will appear here.</p>}</div>
         </aside>
         <section className="min-w-0 space-y-5">
