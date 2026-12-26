@@ -404,6 +404,7 @@ export default function AiAssistantPage() {
   const [sessionMenuId, setSessionMenuId] = useState('');
   const [sessionSaveStatus, setSessionSaveStatus] = useState<'saved' | 'saving' | 'error' | ''>('');
   const [sessionLoading, setSessionLoading] = useState(false);
+  const skipSessionAutosaveRef = useRef(false);
 
   useEffect(() => {
     if (!generatedInteractiveHtml || showInteractiveCode) return;
@@ -493,6 +494,7 @@ export default function AiAssistantPage() {
     return created;
   };
   const openSession = async (session: AssistantSession) => {
+    skipSessionAutosaveRef.current = activeSessionId !== session.id;
     setSessionLoading(true); setError(''); setCreateError(''); setCreateErrorDetail(''); setActiveSessionId(session.id); setSessionTitle(session.title); setAssistantTab(session.result?.assistantTab || (session.rubric && session.result?.gradeResult ? 'grade' : session.type));
     const result = session.result || {};
     setSourceName(session.file_name || ''); setSourceText(String(result.sourceText || '')); setSourceImageDataUrl(String(result.sourceImageDataUrl || ''));
@@ -590,6 +592,7 @@ export default function AiAssistantPage() {
   }, [activeSessionId, assistantTab]);
   useEffect(() => {
     if (!activeSessionId || !user?.id || sessionLoading) return;
+    if (skipSessionAutosaveRef.current) { skipSessionAutosaveRef.current = false; return; }
     setSessionSaveStatus('saving');
     const timer = window.setTimeout(async () => {
       try {
