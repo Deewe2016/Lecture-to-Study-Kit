@@ -2968,7 +2968,9 @@ function Overview({
 function ReviewPlan({ kit, progress, update }: { kit: LocalKit; progress: Progress; update: (patch: Partial<Progress>) => void }) {
   const toggle = (task: string) => update({ completedTasks: progress.completedTasks.includes(task) ? progress.completedTasks.filter(item => item !== task) : [...progress.completedTasks, task] });
   return <StudyPlanViewer days={kit.reviewPlan} completedTasks={progress.completedTasks} onToggleTask={toggle} />;
-}function CalendarPage() {
+}
+
+function CalendarPage() {
   const [kits] =
     useState(readKits);
 
@@ -3483,9 +3485,13 @@ function ReviewPlan({ kit, progress, update }: { kit: LocalKit; progress: Progre
 function Flashcards({ kit, progress, update }: { kit: LocalKit; progress: Progress; update: (patch: Partial<Progress>) => void }) {
   const chapterNames = Object.fromEntries(kit.chapters.map(chapter => [chapter.id, chapter.title]));
   return <FlashcardViewer cards={kit.flashcards} reviewedIds={progress.reviewed} chapterNames={chapterNames} onMarkReviewed={id => { if (!progress.reviewed.includes(id)) update({ reviewed: [...progress.reviewed, id] }); }} />;
-}function PracticeExam({ kit, progress, update }: { kit: LocalKit; progress: Progress; update: (patch: Partial<Progress>) => void }) {
+}
+
+function PracticeExam({ kit, progress, update }: { kit: LocalKit; progress: Progress; update: (patch: Partial<Progress>) => void }) {
   return <QuizViewer questions={kit.questions} answers={progress.answers} onAnswer={(id, answer) => update({ answers: { ...progress.answers, [id]: answer } })} />;
-}function AuthRedirect() {
+}
+
+function AuthRedirect() {
   const [, setLocation] = useLocation();
 
   useEffect(() => {
