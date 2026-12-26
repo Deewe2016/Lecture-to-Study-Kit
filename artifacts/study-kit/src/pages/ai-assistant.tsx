@@ -569,7 +569,7 @@ export default function AiAssistantPage() {
     if (!user?.id) return;
     let active = true;
     void refreshSessions().then(rows => {
-      if (!active || !rows.length) return;
+      if (!active) return;
       setError(''); setCreateError(''); setCreateErrorDetail('');
       const params = new URLSearchParams(window.location.search);
       const requested = params.get('session') || params.get('sessionId');
@@ -580,6 +580,13 @@ export default function AiAssistantPage() {
     }).catch(() => { if (active) setSessionSaveStatus('error'); });
     return () => { active = false; };
   }, [user?.id]);
+  useEffect(() => {
+    if (!activeSessionId) return;
+    const nextUrl = new URL(window.location.href);
+    nextUrl.searchParams.set('session', activeSessionId);
+    nextUrl.searchParams.set('tab', assistantTab);
+    window.history.replaceState({}, '', nextUrl.toString());
+  }, [activeSessionId, assistantTab]);
   useEffect(() => {
     if (!activeSessionId || !user?.id || sessionLoading) return;
     setSessionSaveStatus('saving');
@@ -592,7 +599,7 @@ export default function AiAssistantPage() {
       } catch { setSessionSaveStatus('error'); }
     }, 650);
     return () => window.clearTimeout(timer);
-  }, [activeSessionId, sessionTitle, assistantTab, sourceName, sourceText, sourceImageDataUrl, annotationContext, sourceFileId, sourceUrl, rubric, gradeResult, gradeCompletedAt, reportAssignmentName, chatMessages, createPrompt, generatedInteractiveHtml, generatedInteractiveTitle, creations, useGradeReport, sessionLoading]);
+  }, [activeSessionId, sessionTitle, assistantTab, activeCreationId, sourceName, sourceText, sourceImageDataUrl, annotationContext, sourceFileId, sourceUrl, rubric, gradeResult, gradeCompletedAt, reportAssignmentName, chatMessages, createPrompt, generatedInteractiveHtml, generatedInteractiveTitle, creations, useGradeReport, sessionLoading]);
 
   const apiRequest = async (action: string, payload: Record<string, unknown>) => {
     const requestBody = { action, ...payload };
@@ -984,7 +991,7 @@ export default function AiAssistantPage() {
       const response = await fetch('/api/generate-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction: instruction || 'Create a clear study guide from the supplied source material.', source: combined, sourceName, sourceFileId, sourceUrl, imageDataUrl: sourceImageDataUrl || undefined, profile: { age: user.age ?? null, grade: user.grade || 'Not provided' }, gradeReport: gradeContext }) });
       const payload = await response.json().catch(() => null);
       await saveGeneratedDocument(payload, instruction);
-    } catch { setCreateError('Generation failed. Please try again.'); setCreateProgress(''); }
+    } catch (generationError) { const failure = generationError as Error & { statusCode?: number; finishReason?: string; validationReason?: string }; const detail = failure.validationReason || failure.message || 'Unknown generation error'; console.error('[Flexus] Study material generation failed', { statusCode: failure.statusCode ?? null, groqFinishReason: failure.finishReason ?? null, validationReason: detail, cause: generationError }); setCreateError('Generation failed. Please try again.'); setCreateErrorDetail(detail.slice(0, 240)); setCreateProgress(''); }
     finally { setCreateBusy(false); }
   };
   const saveInteractiveMaterial = async () => {
@@ -1200,7 +1207,7 @@ export default function AiAssistantPage() {
               {creations.length === 0 && <p className="mt-4 text-sm text-muted-foreground">Your saved creations will appear here after you generate study material.</p>}
               {activeCreation && (activeCreationInvalid || !activeCreation.content || (activeCreation.type === 'interactive' && !String(activeCreation.content).trim())) && <p role="alert" className="mt-3 text-sm text-destructive">This item could not be loaded.</p>}
               {createBusy && <div className="interactive-generation-status mt-4 space-y-2" role="status"><p className="text-sm text-muted-foreground">{createProgress}</p><div className="h-1.5 overflow-hidden rounded-full bg-secondary"><div className="interactive-progress-fill h-full w-2/3 animate-pulse rounded-full bg-primary"/></div></div>}
-              {createError && <p role="alert" className="mt-3 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{createError}</p>}
+              
               <p className="mt-4 text-xs text-muted-foreground">Difficulty and wording are calibrated to your profile: age {user?.age ?? 'not set'}, grade {user?.grade || 'not set'}.</p>
             </section>
           ) : (
