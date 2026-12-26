@@ -374,6 +374,7 @@ export default function AiAssistantPage() {
   const [flashcardIndex, setFlashcardIndex] = useState(0);
   const [flashcardFlipped, setFlashcardFlipped] = useState(false);
   const [quizAnswers, setQuizAnswers] = useState<Record<number, number>>({});
+  const [replaceCreationId, setReplaceCreationId] = useState('');
   const [showInteractiveCode, setShowInteractiveCode] = useState(false);
   const [interactiveSaving, setInteractiveSaving] = useState(false);
   const [sessions, setSessions] = useState<AssistantSession[]>([]);
@@ -494,7 +495,7 @@ export default function AiAssistantPage() {
     setActiveSessionId(''); setSessionTitle(''); setSessionMenuId('');
     setSourceText(''); setSourceImageDataUrl(''); setSourceName(''); setSourceFileId(''); setSourceUrl(''); setAnnotationContext('');
     setRubric(null); setGradeResult(null); setGradeCompletedAt(''); setReportAssignmentName(''); setChatMessages([]); setChatInput('');
-    setCreatePrompt(''); setGeneratedInteractiveHtml(''); setGeneratedInteractiveTitle(''); setCreations([]); setActiveCreationId(''); setUseGradeReport(true); setFlashcardIndex(0); setFlashcardFlipped(false); setQuizAnswers({}); setError(''); setNotice(''); setSessionSaveStatus('');
+    setCreatePrompt(''); setGeneratedInteractiveHtml(''); setGeneratedInteractiveTitle(''); setCreations([]); setActiveCreationId(''); setReplaceCreationId(''); setUseGradeReport(true); setFlashcardIndex(0); setFlashcardFlipped(false); setQuizAnswers({}); setError(''); setNotice(''); setSessionSaveStatus('');
     setAssistantTab('grade');
   };
   const renameSession = async (session: AssistantSession) => {
@@ -672,7 +673,20 @@ export default function AiAssistantPage() {
     await persistCreations(creations.filter(item => item.id !== creation.id));
     if (creation.type === 'interactive') { setGeneratedInteractiveHtml(''); setGeneratedInteractiveTitle(''); }
   };
-  const beginNewCreation = () => { setActiveCreationId(''); setCreatePrompt(''); setGeneratedInteractiveHtml(''); setGeneratedInteractiveTitle(''); setCreateError(''); setCreateProgress(''); };
+  const saveCreation = async (creation: AssistantCreation) => {
+    const next = replaceCreationId
+      ? creations.map(item => item.id === replaceCreationId ? { ...creation, id: replaceCreationId } : item)
+      : [...creations, creation];
+    await persistCreations(next);
+    setReplaceCreationId('');
+  };
+  const regenerateCreation = (creation: AssistantCreation) => {
+    const prompt = creation.type === 'flashcards' ? 'Regenerate flashcards focused on the same learning gaps.' : creation.type === 'quiz' ? 'Regenerate a practice quiz focused on the same learning gaps.' : creation.type === 'plan' ? 'Regenerate a study plan to practice these topics.' : creation.type === 'interactive' ? 'Regenerate this interactive study activity.' : 'Regenerate this study document.';
+    setReplaceCreationId(creation.id);
+    setCreatePrompt(prompt);
+    void createStudyMaterial(prompt);
+  };
+  const beginNewCreation = () => { setReplaceCreationId(''); setActiveCreationId(''); setCreatePrompt(''); setGeneratedInteractiveHtml(''); setGeneratedInteractiveTitle(''); setCreateError(''); setCreateProgress(''); };
   const activeCreation = creations.find(item => item.id === activeCreationId) || null;
 
   const contentWithAnnotations = () => {
@@ -831,13 +845,13 @@ export default function AiAssistantPage() {
     const rows = await created.json().catch(() => []);
     if (!created.ok || !rows?.[0]?.id) throw new Error('Generation failed. Please try again.');
     const creation: AssistantCreation = { id: crypto.randomUUID(), type: 'document', title, content: { documentId: rows[0].id }, created_at: new Date().toISOString() };
-    await persistCreations([...creations, creation]);
+    await saveCreation(creation);
     setNotice('Study document saved in this Assistant session and Files.');
     setCreateProgress('');
   };
 
-  const createStudyMaterial = async () => {
-    const instruction = createPrompt.trim();
+  const createStudyMaterial = async (promptOverride?: string) => {
+    const instruction = (promptOverride ?? createPrompt).trim();
     const material = sourceText.trim();
     if (!instruction && !material && !sourceImageDataUrl) { setCreateError('Describe what you want to create or attach a source file.'); return; }
     if (!user?.id) { setCreateError('Please sign in before creating study material.'); return; }
@@ -868,7 +882,7 @@ export default function AiAssistantPage() {
         if (new TextEncoder().encode(safeHtml).byteLength > 200 * 1024) throw new Error('This interactive activity is too large to save in the session. Try a simpler activity.');
         const creation: AssistantCreation = { id: crypto.randomUUID(), type: 'interactive', title: interactiveTitle, content: safeHtml, created_at: new Date().toISOString() };
         setGeneratedInteractiveHtml(safeHtml); setGeneratedInteractiveTitle(interactiveTitle);
-        await persistCreations([...creations, creation]);
+        await saveCreation(creation);
         setShowInteractiveCode(false);
         setCreateProgress('');
         return;
@@ -918,7 +932,7 @@ export default function AiAssistantPage() {
         await saveKit(kit);
         const savedContent = materialType === 'flashcards' ? { flashcards: cards } : materialType === 'quiz' ? { questions } : { reviewPlan };
         const creation: AssistantCreation = { id: crypto.randomUUID(), type: materialType === 'studyPlan' ? 'plan' : materialType, title, content: savedContent, created_at: new Date().toISOString() };
-        await persistCreations([...creations, creation]);
+        await saveCreation(creation);
         setNotice(materialType === 'flashcards' ? 'Flashcards saved in this Assistant session and Files.' : materialType === 'quiz' ? 'Quiz saved in this Assistant session and Files.' : 'Study plan saved in this Assistant session and Files.');
         return;
       }
@@ -1108,7 +1122,7 @@ export default function AiAssistantPage() {
           {assistantTab === 'create' ? (
             <section className="rounded-xl border border-border bg-card p-5">
               <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-semibold">Create Study Material</h2><p className="mt-1 text-sm text-muted-foreground">Describe what you want to make, paste notes, or attach a source file.</p></div><button type="button" onClick={beginNewCreation} className="rounded-lg border border-border px-3 py-2 text-xs font-medium hover:bg-secondary">New</button></div>
-              {rubric && gradeResult && <div className="mt-4 rounded-lg border border-border bg-secondary/30 p-3"><label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={useGradeReport} onChange={event => setUseGradeReport(event.target.checked)} className="h-4 w-4 accent-primary"/>Use my grade report</label>{useGradeReport && <div className="mt-3 flex flex-wrap gap-2"><button type="button" onClick={() => { const p='Make flashcards on what I missed in my graded assignment.'; setCreatePrompt(p); }} className="rounded-full border border-border px-3 py-1.5 text-xs hover:bg-secondary">Flashcards on what I missed</button><button type="button" onClick={() => { const p='Create a practice quiz on my weakest categories from the grade report.'; setCreatePrompt(p); }} className="rounded-full border border-border px-3 py-1.5 text-xs hover:bg-secondary">Practice quiz on my weakest categories</button><button type="button" onClick={() => { const p='Create a study plan to improve my score based on my grade report.'; setCreatePrompt(p); }} className="rounded-full border border-border px-3 py-1.5 text-xs hover:bg-secondary">Study plan to improve my score</button></div>}</div>}
+              {rubric && gradeResult && <div className="mt-4 rounded-lg border border-border bg-secondary/30 p-3"><label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={useGradeReport} onChange={event => setUseGradeReport(event.target.checked)} className="h-4 w-4 accent-primary"/>Use my grade report</label>{useGradeReport && <div className="mt-3 flex flex-wrap gap-2"><button type="button" onClick={() => { const p='Make flashcards on what I missed in my graded assignment.'; setCreatePrompt(p); void createStudyMaterial(p); }} className="rounded-full border border-border px-3 py-1.5 text-xs hover:bg-secondary">Flashcards on what I missed</button><button type="button" onClick={() => { const p='Create a practice quiz on my weakest categories from the grade report.'; setCreatePrompt(p); void createStudyMaterial(p); }} className="rounded-full border border-border px-3 py-1.5 text-xs hover:bg-secondary">Practice quiz on my weakest categories</button><button type="button" onClick={() => { const p='Create a study plan to improve my score based on my grade report.'; setCreatePrompt(p); void createStudyMaterial(p); }} className="rounded-full border border-border px-3 py-1.5 text-xs hover:bg-secondary">Study plan to improve my score</button></div>}</div>}
               <input ref={fileInputRef} type="file" accept=".pdf,.docx,.pptx,.xlsx,.txt,.md,.json,.csv,.png,.jpg,.jpeg" className="hidden" onChange={chooseUpload} />
               <textarea value={createPrompt} onChange={event => setCreatePrompt(event.target.value)} rows={9} disabled={createBusy} placeholder="For example: Make a study guide on photosynthesis, create a checklist for my history project, or make 15 flashcards about fractions." className="focus-ring mt-4 w-full resize-y rounded-lg border border-input bg-background px-4 py-3 text-sm leading-6 outline-none placeholder:text-muted-foreground disabled:opacity-60" />
               <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
@@ -1129,7 +1143,7 @@ export default function AiAssistantPage() {
                   <select id="assistant-creation-select" value={activeCreationId} onChange={event => { const item = creations.find(entry => entry.id === event.target.value); if (item) selectCreation(item); }} className="min-w-0 flex-1 rounded-md border border-input bg-card px-2 py-2 text-xs">
                     {creations.slice().sort((a,b) => String(b.created_at).localeCompare(String(a.created_at))).map(item => <option key={item.id} value={item.id}>{item.title} · {item.type} · {new Date(item.created_at).toLocaleString()}</option>)}
                   </select>
-                  {activeCreation && <><button type="button" onClick={() => void renameCreation(activeCreation)} className="rounded-md border border-border px-2.5 py-2 text-xs hover:bg-secondary">Rename</button><button type="button" onClick={() => void deleteCreation(activeCreation)} className="rounded-md border border-border px-2.5 py-2 text-xs text-destructive hover:bg-secondary">Delete</button></>}
+                  {activeCreation && <><button type="button" onClick={() => regenerateCreation(activeCreation)} className="rounded-md border border-border px-2.5 py-2 text-xs hover:bg-secondary">Regenerate</button><button type="button" onClick={() => void renameCreation(activeCreation)} className="rounded-md border border-border px-2.5 py-2 text-xs hover:bg-secondary">Rename</button><button type="button" onClick={() => void deleteCreation(activeCreation)} className="rounded-md border border-border px-2.5 py-2 text-xs text-destructive hover:bg-secondary">Delete</button></>}
                 </div>
                 {activeCreation ? <div className="mt-4">
                   {activeCreation.type === 'flashcards' && <div className="mx-auto max-w-2xl"><p className="mb-2 text-xs text-muted-foreground">Flashcard {flashcardIndex + 1} of {(activeCreation.content?.flashcards || []).length}</p><button type="button" onClick={() => setFlashcardFlipped(value => !value)} className="flex min-h-48 w-full flex-col items-center justify-center rounded-xl border border-border bg-card p-6 text-center"><span className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{flashcardFlipped ? 'Answer' : 'Question'}</span><span className="text-lg font-medium">{flashcardFlipped ? activeCreation.content?.flashcards?.[flashcardIndex]?.back : activeCreation.content?.flashcards?.[flashcardIndex]?.front}</span><span className="mt-4 text-xs text-muted-foreground">Click to flip</span></button><div className="mt-3 flex justify-between"><button type="button" onClick={() => { setFlashcardIndex(i => Math.max(0,i-1)); setFlashcardFlipped(false); }} disabled={flashcardIndex===0} className="rounded-md border border-border px-3 py-2 text-xs disabled:opacity-40">Previous</button><button type="button" onClick={() => { setFlashcardIndex(i => Math.min((activeCreation.content?.flashcards || []).length-1,i+1)); setFlashcardFlipped(false); }} disabled={flashcardIndex >= (activeCreation.content?.flashcards || []).length-1} className="rounded-md border border-border px-3 py-2 text-xs disabled:opacity-40">Next</button></div></div>}
