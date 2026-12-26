@@ -694,6 +694,13 @@ export default function AiAssistantPage() {
   };
   const beginNewCreation = () => { setReplaceCreationId(''); setActiveCreationId(''); setCreatePrompt(''); setGeneratedInteractiveHtml(''); setGeneratedInteractiveTitle(''); setCreateError(''); setCreateProgress(''); };
   const activeCreation = creations.find(item => item.id === activeCreationId) || null;
+  const activeCreationInvalid = Boolean(activeCreation && (
+    (activeCreation.type === 'flashcards' && !Array.isArray(activeCreation.content?.flashcards)) ||
+    (activeCreation.type === 'quiz' && !Array.isArray(activeCreation.content?.questions)) ||
+    (activeCreation.type === 'plan' && !Array.isArray(activeCreation.content?.reviewPlan)) ||
+    (activeCreation.type === 'document' && !activeCreation.content?.documentId && !activeCreation.content?.kitId) ||
+    (activeCreation.type === 'interactive' && typeof activeCreation.content !== 'string')
+  ));
 
   const contentWithAnnotations = () => {
     if (!annotationContext) return sourceText;
@@ -1160,7 +1167,7 @@ export default function AiAssistantPage() {
                 </div> : <p className="mt-3 text-sm text-muted-foreground">Select a saved creation or click New to make another.</p>}
               </div>}
               {creations.length === 0 && <p className="mt-4 text-sm text-muted-foreground">Your saved creations will appear here after you generate study material.</p>}
-              {activeCreation && (!activeCreation.content || (activeCreation.type === 'interactive' && !String(activeCreation.content).trim())) && <p role="alert" className="mt-3 text-sm text-destructive">This item could not be loaded.</p>}
+              {activeCreation && (activeCreationInvalid || !activeCreation.content || (activeCreation.type === 'interactive' && !String(activeCreation.content).trim())) && <p role="alert" className="mt-3 text-sm text-destructive">This item could not be loaded.</p>}
               {createBusy && <div className="interactive-generation-status mt-4 space-y-2" role="status"><p className="text-sm text-muted-foreground">{createProgress}</p><div className="h-1.5 overflow-hidden rounded-full bg-secondary"><div className="interactive-progress-fill h-full w-2/3 animate-pulse rounded-full bg-primary"/></div></div>}
               {createError && <p role="alert" className="mt-3 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{createError}</p>}
               <p className="mt-4 text-xs text-muted-foreground">Difficulty and wording are calibrated to your profile: age {user?.age ?? 'not set'}, grade {user?.grade || 'not set'}.</p>
