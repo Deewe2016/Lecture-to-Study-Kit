@@ -7,6 +7,7 @@ import { authenticatedFetch, getAccessToken, getStoredUser } from '@/lib/auth';
 import { Marked } from 'marked';
 import { saveKit, type StoredKit } from '@/lib/kit-store';
 import DOMPurify from 'dompurify';
+import { FlashcardViewer, QuizViewer, StudyPlanViewer } from '@/components/study-material-viewers';
 
 type FileRow = { id: string; name: string; storage_path: string; size: number; type: string; created_at: string };
 type DocumentRow = { id: string; title: string; content: unknown; updated_at: string };
