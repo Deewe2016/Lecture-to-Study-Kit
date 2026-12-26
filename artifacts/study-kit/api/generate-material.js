@@ -15,6 +15,20 @@ export default async function handler(req, res) {
   const age = Number.isInteger(Number(profile.age)) && Number(profile.age) > 0 ? Number(profile.age) : null;
   const grade = typeof profile.grade === "string" && profile.grade.trim() ? profile.grade.trim() : "Not provided";
   const attachedFileName = sourceName;
+  const gradeReport = body.gradeReport && typeof body.gradeReport === "object" ? {
+    rubric: body.gradeReport.rubric || null,
+    score: body.gradeReport.score ?? null,
+    grade: body.gradeReport.grade ?? null,
+    summary: typeof body.gradeReport.summary === "string" ? body.gradeReport.summary.slice(0, 2000) : "",
+    categories: Array.isArray(body.gradeReport.categories) ? body.gradeReport.categories.slice(0, 30) : [],
+    strengths: Array.isArray(body.gradeReport.strengths) ? body.gradeReport.strengths.slice(0, 20) : [],
+    nextSteps: Array.isArray(body.gradeReport.nextSteps) ? body.gradeReport.nextSteps.slice(0, 20) : [],
+    targetedHints: Array.isArray(body.gradeReport.targetedHints) ? body.gradeReport.targetedHints.slice(0, 30) : [],
+    weakCategories: Array.isArray(body.gradeReport.weakCategories) ? body.gradeReport.weakCategories.slice(0, 30) : []
+  } : null;
+  const gradeReportContext = gradeReport
+    ? "GRADE REPORT CONTEXT:\\n" + JSON.stringify(gradeReport).slice(0, 14000) + "\\nFocus on weak categories and the student's specific mistakes. Use category feedback and targeted hints to address gaps. Match tone, vocabulary, and difficulty to the student's age and school grade."
+    : "";
 
   if (!instruction && !source && !imageDataUrl) return res.status(400).json({ error: "Generation failed. Please try again." });
 
@@ -47,8 +61,9 @@ export default async function handler(req, res) {
     isVocabularyRequest
       ? "For a vocabulary or verbal-reasoning word-list request, start with a clear Markdown heading, then provide a numbered list. Each item must contain one useful word in bold followed by a short, student-friendly definition and, when helpful, a brief example. Include a substantial set of relevant words, not just a few."
       : "Organize the response with a useful title and clear sections. Include enough detail to fulfill the request, but do not add unrelated material.",
-    "If a source file is supplied, use it as context and do not invent facts that contradict it."
-  ].join("\n");
+    "If a source file is supplied, use it as context and do not invent facts that contradict it.",
+    gradeReport ? "When a grade report is supplied, prioritize weak categories and mistakes, incorporate relevant feedback and hints, and match tone and difficulty to the student's age and grade." : ""
+  ].filter(Boolean).join("\n");
 
   const programmingSystem = [
     "Create complete, accurate study material in Markdown. Return the actual study material, not JSON.",
@@ -70,8 +85,9 @@ export default async function handler(req, res) {
     '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Vocabulary Challenge</title><style>body{margin:0;padding:24px;background:#172033;color:#f8fafc;font:18px system-ui,sans-serif}.game{max-width:620px;margin:24px auto;padding:24px;border-radius:18px;background:#263449}button{font:inherit;font-weight:700;padding:14px 18px;margin:6px;border:0;border-radius:12px;background:#fbbf24;color:#172033;cursor:pointer}button:focus-visible{outline:3px solid white;outline-offset:3px}#feedback{min-height:2em}</style></head><body><main class="game"><h1>Vocabulary Challenge</h1><p>How to play: Click the answer that best matches the word, then click Next.</p><p id="score">Score: 0</p><h2 id="question"></h2><div id="answers"><button type="button" data-answer="0">Kind and helpful</button><button type="button" data-answer="1">Very noisy</button><button type="button" data-answer="2">Hard to understand</button></div><p id="feedback" aria-live="polite"></p><button type="button" id="next">Next</button><script>const gameData=[{word:"benevolent",options:["Kind and helpful","Very noisy","Hard to understand"],answer:0}];let score=0;let current=0;let answered=false;const question=document.getElementById("question");const answers=document.getElementById("answers");const feedback=document.getElementById("feedback");const scoreLabel=document.getElementById("score");function render(){const item=gameData[current];question.textContent="What does "+item.word+" mean?";answers.querySelectorAll("button").forEach((button,index)=>{button.textContent=item.options[index];button.disabled=false;});feedback.textContent="";answered=false;scoreLabel.textContent="Score: "+score;}answers.addEventListener("click",event=>{const button=event.target.closest("button[data-answer]");if(!button||answered)return;answered=true;const correct=Number(button.dataset.answer)===gameData[current].answer;if(correct)score++;feedback.textContent=correct?"Correct!":"Not quite. Try the next word.";scoreLabel.textContent="Score: "+score;answers.querySelectorAll("button").forEach(button=>button.disabled=true);});document.getElementById("next").addEventListener("click",()=>{current=(current+1)%gameData.length;render();});render();</script></main></body></html>',
     "Adapt the example to the user's request and create a complete game with appropriate data, functioning event listeners, and working Start or Next controls. Never leave placeholder or empty controls.",
     "Include a Content-Security-Policy meta tag in head with exactly: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'.",
-    "Return only the HTML source, with html, head, and body elements. Do not wrap it in Markdown fences or add commentary."
-  ].join("\n");
+    "Return only the HTML source, with html, head, and body elements. Do not wrap it in Markdown fences or add commentary.",
+    gradeReport ? "Build practice around the student's weakest categories and mistakes, using feedback and hints. Match the activity's tone and difficulty to the student's age and grade." : ""
+  ].filter(Boolean).join("\n");
 
   const userParts = [
     "Student age: " + (age === null ? "not provided" : String(age)),
@@ -79,6 +95,7 @@ export default async function handler(req, res) {
     "Request: " + (instruction || "Create useful study material from the attached source."),
     source ? "Source material:\n" + source : "",
     imageDataUrl ? "An image is attached. Read its visible educational content and use it as source material." : "",
+    gradeReportContext,
     attachedFileName ? "Attached file name: " + attachedFileName : ""
   ].filter(Boolean);
   const userContent = userParts.join("\n\n");
@@ -103,7 +120,7 @@ export default async function handler(req, res) {
       : materialType === "quiz"
         ? "Create only a quiz. Return a concise title and exactly " + requestedCount + " multiple-choice questions. Each question must have four distinct options, answer as a zero-based option index, a brief explanation, and difficulty. Do not create flashcards, chapters, an overview, a study plan, or any other content."
         : "Create only a study plan. Return a concise title and exactly " + requestedCount + " ordered days. Each day needs a label, focus, 2–5 actionable tasks, and an estimated duration in minutes. Do not create flashcards, chapters, an overview, quiz questions, or any other content.";
-    const system = ["You create accurate, age-appropriate study material.", typeInstructions, "Use the student's age and grade to calibrate language and difficulty.", "Use supplied source material as the primary factual source. Do not invent facts that conflict with it.", "Return only the JSON object matching the supplied JSON schema."].join("\n");
+    const system = ["You create accurate, age-appropriate study material.", typeInstructions, "Use the student's age and grade to calibrate language and difficulty.", "Use supplied source material as the primary factual source. Do not invent facts that conflict with it.", gradeReport ? "Focus on weak categories and the student's mistakes. Use category feedback and targeted hints to address specific gaps, and keep tone and difficulty matched to age and grade." : "", "Return only the JSON object matching the supplied JSON schema."].filter(Boolean).join("\n");
     try {
       const requestContent = imageDataUrl ? [{ type: "text", text: userContent }, { type: "image_url", image_url: { url: imageDataUrl } }] : userContent;
       const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
