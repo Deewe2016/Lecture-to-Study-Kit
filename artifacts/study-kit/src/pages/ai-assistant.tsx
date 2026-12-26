@@ -683,7 +683,7 @@ export default function AiAssistantPage() {
 
   const persistCreations = async (nextCreations: AssistantCreation[]) => {
     setCreations(nextCreations);
-    const latest = nextCreations.slice().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
+    const latest = nextCreations.find(item => item.id === activeCreationId) || nextCreations.slice().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
     setActiveCreationId(latest?.id || '');
     if (!user?.id) throw new Error('Please sign in to save Assistant history.');
     if (!activeSessionId) {
