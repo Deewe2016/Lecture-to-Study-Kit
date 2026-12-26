@@ -416,7 +416,7 @@ export default function AiAssistantPage() {
     type: assistantTab === 'create' ? 'create' : 'grade',
     file_name: sourceName || null,
     rubric,
-    result: { ...(sessions.find(item => item.id === activeSessionId)?.result || {}), gradeResult, gradeCompletedAt, sourceText, sourceImageDataUrl, annotationContext, sourceFileId, sourceUrl, reportAssignmentName, createPrompt, generatedInteractiveHtml, generatedInteractiveTitle, useGradeReport },
+    result: { ...(sessions.find(item => item.id === activeSessionId)?.result || {}), gradeResult, gradeCompletedAt, sourceText, sourceImageDataUrl, annotationContext, sourceFileId, sourceUrl, reportAssignmentName, createPrompt, generatedInteractiveHtml: null, generatedInteractiveTitle, useGradeReport },
     chat_messages: chatMessages,
     creations,
   });
