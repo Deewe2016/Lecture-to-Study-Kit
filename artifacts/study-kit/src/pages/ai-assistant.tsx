@@ -375,6 +375,7 @@ export default function AiAssistantPage() {
   const [flashcardFlipped, setFlashcardFlipped] = useState(false);
   const [quizAnswers, setQuizAnswers] = useState<Record<number, number>>({});
   const [replaceCreationId, setReplaceCreationId] = useState('');
+  const replaceCreationIdRef = useRef('');
   const [showInteractiveCode, setShowInteractiveCode] = useState(false);
   const [interactiveSaving, setInteractiveSaving] = useState(false);
   const [sessions, setSessions] = useState<AssistantSession[]>([]);
@@ -501,7 +502,7 @@ export default function AiAssistantPage() {
     setActiveSessionId(''); setSessionTitle(''); setSessionMenuId('');
     setSourceText(''); setSourceImageDataUrl(''); setSourceName(''); setSourceFileId(''); setSourceUrl(''); setAnnotationContext('');
     setRubric(null); setGradeResult(null); setGradeCompletedAt(''); setReportAssignmentName(''); setChatMessages([]); setChatInput('');
-    setCreatePrompt(''); setGeneratedInteractiveHtml(''); setGeneratedInteractiveTitle(''); setCreations([]); setActiveCreationId(''); setReplaceCreationId(''); setUseGradeReport(true); setFlashcardIndex(0); setFlashcardFlipped(false); setQuizAnswers({}); setError(''); setNotice(''); setSessionSaveStatus('');
+    setCreatePrompt(''); setGeneratedInteractiveHtml(''); setGeneratedInteractiveTitle(''); setCreations([]); setActiveCreationId(''); replaceCreationIdRef.current = ''; setReplaceCreationId(''); setUseGradeReport(true); setFlashcardIndex(0); setFlashcardFlipped(false); setQuizAnswers({}); setError(''); setNotice(''); setSessionSaveStatus('');
     setAssistantTab('grade');
   };
   const renameSession = async (session: AssistantSession) => {
@@ -680,19 +681,22 @@ export default function AiAssistantPage() {
     if (creation.type === 'interactive') { setGeneratedInteractiveHtml(''); setGeneratedInteractiveTitle(''); }
   };
   const saveCreation = async (creation: AssistantCreation) => {
-    const next = replaceCreationId
-      ? creations.map(item => item.id === replaceCreationId ? { ...creation, id: replaceCreationId } : item)
+    const replacementId = replaceCreationIdRef.current || replaceCreationId;
+    const next = replacementId
+      ? creations.map(item => item.id === replacementId ? { ...creation, id: replacementId } : item)
       : [...creations, creation];
     await persistCreations(next);
+    replaceCreationIdRef.current = '';
     setReplaceCreationId('');
   };
   const regenerateCreation = (creation: AssistantCreation) => {
     const prompt = creation.type === 'flashcards' ? 'Regenerate flashcards focused on the same learning gaps.' : creation.type === 'quiz' ? 'Regenerate a practice quiz focused on the same learning gaps.' : creation.type === 'plan' ? 'Regenerate a study plan to practice these topics.' : creation.type === 'interactive' ? 'Regenerate this interactive study activity.' : 'Regenerate this study document.';
+    replaceCreationIdRef.current = creation.id;
     setReplaceCreationId(creation.id);
     setCreatePrompt(prompt);
     void createStudyMaterial(prompt);
   };
-  const beginNewCreation = () => { setReplaceCreationId(''); setActiveCreationId(''); setCreatePrompt(''); setGeneratedInteractiveHtml(''); setGeneratedInteractiveTitle(''); setCreateError(''); setCreateProgress(''); };
+  const beginNewCreation = () => { replaceCreationIdRef.current = ''; setReplaceCreationId(''); setActiveCreationId(''); setCreatePrompt(''); setGeneratedInteractiveHtml(''); setGeneratedInteractiveTitle(''); setCreateError(''); setCreateProgress(''); };
   const activeCreation = creations.find(item => item.id === activeCreationId) || null;
   const activeCreationInvalid = Boolean(activeCreation && (
     (activeCreation.type === 'flashcards' && !Array.isArray(activeCreation.content?.flashcards)) ||
