@@ -3518,7 +3518,7 @@ function Router() {
 
           <Route
             path="/"
-            component={FilesPage}
+            component={DashboardPage}
           />
 
           <Route
