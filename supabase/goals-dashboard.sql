@@ -40,28 +40,28 @@ grant select, insert, update, delete on table public.goals, public.study_activit
 
 drop policy if exists goals_select_own on public.goals;
 create policy goals_select_own on public.goals for select to authenticated
-using ((select auth.uid()) = user_id);
+using (auth.uid() = user_id);
 drop policy if exists goals_insert_own on public.goals;
 create policy goals_insert_own on public.goals for insert to authenticated
-with check ((select auth.uid()) = user_id);
+with check (auth.uid() = user_id);
 drop policy if exists goals_update_own on public.goals;
 create policy goals_update_own on public.goals for update to authenticated
-using ((select auth.uid()) = user_id)
-with check ((select auth.uid()) = user_id);
+using (auth.uid() = user_id)
+with check (auth.uid() = user_id);
 drop policy if exists goals_delete_own on public.goals;
 create policy goals_delete_own on public.goals for delete to authenticated
-using ((select auth.uid()) = user_id);
+using (auth.uid() = user_id);
 
 drop policy if exists study_activity_select_own on public.study_activity;
 create policy study_activity_select_own on public.study_activity for select to authenticated
-using ((select auth.uid()) = user_id);
+using (auth.uid() = user_id);
 drop policy if exists study_activity_insert_own on public.study_activity;
 create policy study_activity_insert_own on public.study_activity for insert to authenticated
-with check ((select auth.uid()) = user_id);
+with check (auth.uid() = user_id);
 drop policy if exists study_activity_update_own on public.study_activity;
 create policy study_activity_update_own on public.study_activity for update to authenticated
-using ((select auth.uid()) = user_id)
-with check ((select auth.uid()) = user_id);
+using (auth.uid() = user_id)
+with check (auth.uid() = user_id);
 drop policy if exists study_activity_delete_own on public.study_activity;
 create policy study_activity_delete_own on public.study_activity for delete to authenticated
-using ((select auth.uid()) = user_id);
+using (auth.uid() = user_id);
