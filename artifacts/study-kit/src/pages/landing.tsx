@@ -72,7 +72,7 @@ const audiences = [
 
 export function Brand() {
   return (
-    <Link href="/" className="flex items-center gap-3">
+    <Link href="/dashboard" className="flex items-center gap-3">
       <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-primary-foreground flex-shrink-0">
         <GraduationCap size={19} />
       </span>
