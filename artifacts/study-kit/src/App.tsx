@@ -845,9 +845,9 @@ function Shell({
   });
 
   const nav = [
+    { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { href: '/files', label: 'Files', icon: Folder },
     { href: '/goals', label: 'Goals', icon: Target },
-    { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { href: '/calendar', label: 'Calendar', icon: CalendarDays },
     { href: '/chat', label: 'Chat', icon: MessageCircle },
     { href: '/assistant', label: 'AI Assistant', icon: Sparkles },
@@ -3500,7 +3500,7 @@ function AuthRedirect() {
   const [, setLocation] = useLocation();
 
   useEffect(() => {
-    setLocation('/files');
+    setLocation('/dashboard');
   }, [setLocation]);
 
   return null;
