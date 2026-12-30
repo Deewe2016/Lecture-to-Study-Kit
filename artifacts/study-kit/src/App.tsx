@@ -36,6 +36,7 @@ import {
   FileText,
   Folder,
   Home,
+  LayoutDashboard,
   Menu,
   MessageCircle,
   MoreHorizontal,
@@ -67,6 +68,8 @@ import ChatPage from '@/pages/chat';
 import FilesPage from '@/pages/files';
 import DocumentPage from '@/pages/document';
 import SupabaseCalendarPage from '@/pages/calendar';
+import GoalsPage from '@/pages/goals';
+import DashboardPage from '@/pages/dashboard';
 import WhiteboardPage from '@/pages/whiteboard';
 import {
   getCurrentUser,
@@ -843,6 +846,8 @@ function Shell({
 
   const nav = [
     { href: '/files', label: 'Files', icon: Folder },
+    { href: '/goals', label: 'Goals', icon: Target },
+    { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { href: '/calendar', label: 'Calendar', icon: CalendarDays },
     { href: '/chat', label: 'Chat', icon: MessageCircle },
     { href: '/assistant', label: 'AI Assistant', icon: Sparkles },
@@ -3520,6 +3525,9 @@ function Router() {
             path="/files"
             component={FilesPage}
           />
+
+          <Route path="/goals" component={GoalsPage} />
+          <Route path="/dashboard" component={DashboardPage} />
 
           <Route
             path="/document/:id"
