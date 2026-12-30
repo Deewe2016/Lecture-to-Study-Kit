@@ -117,7 +117,7 @@ function KitPreview({ kit, initialTab = 'overview' }: { kit: StoredKit; initialT
     <div className="max-h-[520px] overflow-y-auto pr-1">
       {tab === 'overview' && <div className="space-y-4"><div><h3 className="text-base font-semibold">{kit.title}</h3><p className="mt-1 text-sm text-muted-foreground">{kit.overview || 'Study kit overview'}</p></div>{kit.chapters.map((chapter, index) => <section key={chapter.id || index} className="rounded-lg border border-border p-3"><h4 className="text-sm font-semibold">{chapter.title}</h4>{chapter.summary && <p className="mt-1 text-sm text-muted-foreground">{chapter.summary}</p>}{chapter.keyPoints?.length > 0 && <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">{chapter.keyPoints.map((point, i) => <li key={i}>{point}</li>)}</ul>}</section>)}</div>}
       {tab === 'plan' && (kit.reviewPlan.length ? <StudyPlanViewer days={kit.reviewPlan}/> : <p className="text-sm text-muted-foreground">No study plan is available in this kit.</p>)}
-      {tab === 'flashcards' && (kit.flashcards.length ? <FlashcardViewer cards={normalizeCards(kit.flashcards)}/> : <p className="text-sm text-muted-foreground">No flashcards are available in this kit.</p>)}
+      {tab === 'flashcards' && (kit.flashcards.length ? <FlashcardViewer cards={normalizeCards(kit.flashcards)} activityRef={kit.id}/> : <p className="text-sm text-muted-foreground">No flashcards are available in this kit.</p>)}
       {tab === 'exam' && (kit.questions.length ? <QuizViewer questions={kit.questions}/> : <p className="text-sm text-muted-foreground">No exam questions are available in this kit.</p>)}
     </div>
   </div>;
