@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { authenticatedFetch, getStoredUser } from '@/lib/auth';
 
-const ACTIVITY_URL = (import.meta.env.VITE_SUPABASE_URL || '').replace(/\\/$/, '') + '/rest/v1/study_activity';
+const ACTIVITY_URL = (import.meta.env.VITE_SUPABASE_URL || '').replace(/\/$/, '') + '/rest/v1/study_activity';
 const ACTIVITY_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
 function logFlashcardReview(deckId: string, cardId: string) {
   const user = getStoredUser();
