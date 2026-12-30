@@ -1,0 +1,62 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'wouter';
+import { authenticatedFetch, getStoredUser } from '@/lib/auth';
+
+const URL=(import.meta.env.VITE_SUPABASE_URL||'').replace(/\/$/,'');
+const KEY=import.meta.env.VITE_SUPABASE_ANON_KEY||'';
+type Goal={id:string;title:string;type:string;target_value:number;confirmed_value:number;due_date:string|null;completed_at:string|null;created_at:string;source_ref:string|null;value_edited:boolean};
+type Activity={id:string;kind:string;ref_id:string;day:string;created_at:string};
+type Session={id:string;title:string;file_name:string|null;result:any;type:string;created_at:string;updated_at:string};
+type FileItem={id:string;name:string;created_at:string};
+type EventItem={id?:string;date:string;title:string;minutes?:number};
+const dayKey=(d:Date)=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+const dateLabel=(s:string)=>new Date(s+'T12:00:00').toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
+const localEvents=():EventItem[]=>{try{const v=JSON.parse(localStorage.getItem('lecture-study-calendar')||'[]');return Array.isArray(v)?v:[];}catch{return[];}};
+
+export default function DashboardPage(){
+ const user=getStoredUser();
+ const [goals,setGoals]=useState<Goal[]>([]),[activity,setActivity]=useState<Activity[]>([]),[sessions,setSessions]=useState<Session[]>([]),[files,setFiles]=useState<FileItem[]>([]),[events,setEvents]=useState<EventItem[]>([]);
+ const [states,setStates]=useState({goals:'loading',activity:'loading',grades:'loading',files:'loading',calendar:'loading'});
+ const load=async()=>{
+  if(!user?.id){setStates({goals:'error',activity:'error',grades:'error',files:'error',calendar:'ready'});return;}
+  const read=async<T,>(key:keyof typeof states,url:string,setter:(v:T[])=>void)=>{
+   try{const r=await authenticatedFetch(url,{headers:{apikey:KEY}});const v=await r.json();if(!r.ok||!Array.isArray(v))throw new Error();setter(v);setStates(s=>({...s,[key]:'ready'}));}
+   catch{setStates(s=>({...s,[key]:'error'}));}
+  };
+  void read<Goal>('goals',URL+'/rest/v1/goals?select=*&user_id=eq.'+encodeURIComponent(user.id)+'&order=due_date.asc.nullslast',setGoals);
+  void read<Activity>('activity',URL+'/rest/v1/study_activity?select=id,kind,ref_id,day,created_at&user_id=eq.'+encodeURIComponent(user.id)+'&order=day.desc',setActivity);
+  void read<Session>('grades',URL+'/rest/v1/assistant_sessions?select=id,title,file_name,result,type,created_at,updated_at&user_id=eq.'+encodeURIComponent(user.id)+'&order=updated_at.desc',setSessions);
+  void read<FileItem>('files',URL+'/rest/v1/files?select=id,name,created_at&owner_id=eq.'+encodeURIComponent(user.id)+'&order=created_at.desc&limit=5',setFiles);
+  try{setEvents(localEvents());setStates(s=>({...s,calendar:'ready'}));}catch{setStates(s=>({...s,calendar:'error'}));}
+ };
+ useEffect(()=>{void load();},[user?.id]);
+ const scoreSessions=useMemo(()=>sessions.filter(s=>Number.isFinite(Number(s.result?.gradeResult?.score))).sort((a,b)=>a.created_at.localeCompare(b.created_at)).slice(-10),[sessions]);
+ const scoreValues=scoreSessions.map(s=>Number(s.result.gradeResult.score));
+ const activeDays=useMemo(()=>new Set(activity.map(a=>a.day)),[activity]);
+ const today=dayKey(new Date());
+ const week=Array.from({length:7},(_,i)=>{const d=new Date();d.setDate(d.getDate()-(6-i));return dayKey(d);});
+ const streak=useMemo(()=>{let n=0;const d=new Date();while(activeDays.has(dayKey(d))){n++;d.setDate(d.getDate()-1);}return n;},[activeDays]);
+ const goalProgress=(g:Goal)=>g.completed_at?g.target_value:Number(g.confirmed_value||0);
+ const topGoals=goals.filter(g=>!g.completed_at).sort((a,b)=>(a.due_date||'9999').localeCompare(b.due_date||'9999')).slice(0,3);
+ const upcomingGoals=goals.filter(g=>!g.completed_at&&g.due_date&&g.due_date>=today).map(g=>({date:g.due_date!,title:g.title,href:'/goals'}));
+ const upcomingEvents=events.filter(e=>e.date>=today).map(e=>({date:e.date,title:e.title,href:'/calendar'}));
+ const upNext=[...upcomingEvents,...upcomingGoals].sort((a,b)=>a.date.localeCompare(b.date)).slice(0,5);
+ const focus=[...upNext.slice(0,2)];
+ const points=scoreValues.map((v,i)=>{const x=20+(i*(260/Math.max(1,scoreValues.length-1)));const y=100-(Math.max(0,Math.min(100,v))/100)*82;return x+','+y;}).join(' ');
+ const latestSessions=sessions.slice().sort((a,b)=>b.updated_at.localeCompare(a.updated_at)).slice(0,4);
+ const todayEvents=events.filter(e=>e.date===today);
+ const isLoading=(key:keyof typeof states)=>states[key]==='loading';
+ const SectionState=({section}:{section:keyof typeof states})=>isLoading(section)?<div className="h-20 animate-pulse rounded-lg bg-secondary"/>:states[section]==='error'?<p className="text-xs text-muted-foreground">This section could not be loaded.</p>:null;
+ return <div className="mx-auto w-full max-w-6xl px-5 py-8 sm:px-8">
+  <div className="mb-7"><p className="text-xs uppercase tracking-[.18em] text-muted-foreground">Workspace</p><h1 className="mt-2 text-3xl font-semibold tracking-tight">Dashboard</h1><p className="mt-2 text-sm text-muted-foreground">A quick view of your study activity and next steps.</p></div>
+  <div className="grid gap-4 lg:grid-cols-2">
+   <section className="rounded-xl border border-border bg-card p-5"><div className="flex items-center justify-between"><h2 className="font-semibold">Today's focus</h2><span className="text-xs text-muted-foreground">{new Date().toLocaleDateString(undefined,{weekday:'long',month:'short',day:'numeric'})}</span></div><SectionState section="goals"/><SectionState section="calendar"/>{!isLoading('goals')&&!isLoading('calendar')&&states.goals==='ready'&&states.calendar==='ready'&&focus.length===0&&<p className="mt-4 text-sm text-muted-foreground">Nothing urgent scheduled for today.</p>}{focus.map((item,i)=><Link key={item.title+i} href={item.href} className="mt-3 flex items-center justify-between rounded-lg border border-border p-3 hover:bg-secondary"><span className="min-w-0"><span className="block truncate text-sm font-medium">{item.title}</span><span className="text-xs text-muted-foreground">{dateLabel(item.date)}</span></span><span className="text-xs text-primary">Open</span></Link>)}</section>
+   <section className="rounded-xl border border-border bg-card p-5"><div className="flex items-center justify-between"><h2 className="font-semibold">Goal progress</h2><Link href="/goals" className="text-xs text-primary">View all</Link></div><SectionState section="goals"/>{states.goals==='ready'&&topGoals.length===0&&<p className="mt-4 text-sm text-muted-foreground">No active goals yet.</p>}{topGoals.map(g=><Link href="/goals" key={g.id} className="mt-4 block"><div className="flex justify-between gap-3 text-sm"><span className="truncate">{g.title}</span><span className="tabular-nums text-muted-foreground">{goalProgress(g)} / {g.target_value}</span></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-secondary"><div className="h-full rounded-full bg-primary" style={{width:Math.min(100,goalProgress(g)/g.target_value*100)+'%'}}/></div></Link>)}</section>
+   <section className="rounded-xl border border-border bg-card p-5"><h2 className="font-semibold">Grade trend</h2><SectionState section="grades"/>{states.grades==='ready'&&scoreValues.length===0&&<p className="mt-4 text-sm text-muted-foreground">No saved Grade Reports yet.</p>}{scoreValues.length>0&&<><svg viewBox="0 0 300 120" role="img" aria-label="Last ten saved Grade Report scores" className="mt-4 w-full overflow-visible"><line x1="20" y1="18" x2="280" y2="18" stroke="var(--border)" strokeDasharray="3 4"/><line x1="20" y1="100" x2="280" y2="100" stroke="var(--border)"/><polyline points={points} fill="none" stroke="var(--accent)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/>{scoreValues.map((v,i)=>{const x=20+(i*(260/Math.max(1,scoreValues.length-1)));const y=100-(Math.max(0,Math.min(100,v))/100)*82;return <circle key={i} cx={x} cy={y} r="3.5" fill="var(--accent)"/>;})}</svg><div className="flex justify-between text-[11px] text-muted-foreground"><span>Older</span><span>Latest · {scoreValues[scoreValues.length-1]}%</span></div></>}</section>
+   <section className="rounded-xl border border-border bg-card p-5"><div className="flex items-center justify-between"><h2 className="font-semibold">Streak</h2><span className="text-2xl font-semibold tabular-nums">{states.activity==='ready'?streak:'—'} <span className="text-sm font-normal text-muted-foreground">days</span></span></div><SectionState section="activity"/>{states.activity==='ready'&&<div className="mt-5 grid grid-cols-7 gap-2">{week.map(d=><div key={d} className="text-center"><div className={'mx-auto h-7 w-7 rounded-full border '+(activeDays.has(d)?'border-primary bg-primary':'border-border bg-secondary')}/><span className="mt-1 block text-[10px] text-muted-foreground">{new Date(d+'T12:00:00').toLocaleDateString(undefined,{weekday:'narrow'})}</span></div>)}</div>}</section>
+   <section className="rounded-xl border border-border bg-card p-5"><h2 className="font-semibold">Up next</h2><SectionState section="calendar"/><SectionState section="goals"/>{!isLoading('calendar')&&!isLoading('goals')&&upNext.length===0&&<p className="mt-4 text-sm text-muted-foreground">No upcoming calendar events or goal deadlines.</p>}{upNext.map((item,i)=><Link href={item.href} key={item.title+i} className="mt-3 flex items-center justify-between gap-3 border-b border-border/70 pb-3 last:border-0"><span className="truncate text-sm">{item.title}</span><span className="shrink-0 text-xs text-muted-foreground">{dateLabel(item.date)}</span></Link>)}</section>
+   <section className="rounded-xl border border-border bg-card p-5"><h2 className="font-semibold">Recent</h2><div className="mt-3 grid gap-4 sm:grid-cols-2"><div><h3 className="text-xs font-medium text-muted-foreground">Files</h3><SectionState section="files"/>{states.files==='ready'&&files.length===0&&<p className="mt-2 text-xs text-muted-foreground">No recent files.</p>}{files.map(f=><Link key={f.id} href="/files?fileId="+encodeURIComponent(f.id) className="mt-2 block truncate text-sm hover:text-primary">{f.name}</Link>)}</div><div><h3 className="text-xs font-medium text-muted-foreground">AI Assistant</h3><SectionState section="grades"/>{states.grades==='ready'&&latestSessions.length===0&&<p className="mt-2 text-xs text-muted-foreground">No recent sessions.</p>}{latestSessions.map(s=><Link key={s.id} href="/assistant?session="+encodeURIComponent(s.id) className="mt-2 block truncate text-sm hover:text-primary">{s.title||s.file_name||'Assistant session'}</Link>)}</div></div></section>
+  </div>
+  <section className="mt-4 rounded-xl border border-border bg-card p-5"><h2 className="font-semibold">Quick actions</h2><div className="mt-4 flex flex-wrap gap-3"><Link href="/assistant?tab=grade" className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground">Grade something</Link><Link href="/assistant?tab=create" className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium hover:bg-secondary">Create material</Link></div></section>
+ </div>;
+}
