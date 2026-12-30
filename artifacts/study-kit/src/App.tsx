@@ -3601,7 +3601,7 @@ function App() {
 
   useEffect(() => {
     if (!checking && user && location === '/') {
-      setLocation('/files');
+      setLocation('/dashboard');
     }
   }, [checking, user, location, setLocation]);
 
@@ -3621,7 +3621,7 @@ function App() {
         <AuthPage
           onAuthenticated={(authenticatedUser) => {
             setUser(authenticatedUser);
-            setLocation('/files');
+            setLocation('/dashboard');
           }}
         />
       );
