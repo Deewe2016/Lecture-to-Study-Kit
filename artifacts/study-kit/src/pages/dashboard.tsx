@@ -8,7 +8,7 @@ type Goal={id:string;title:string;type:string;target_value:number;confirmed_valu
 type Activity={id:string;kind:string;ref_id:string;day:string;created_at:string};
 type Session={id:string;title:string;file_name:string|null;result:any;type:string;created_at:string;updated_at:string};
 type FileItem={id:string;name:string;created_at:string};
-type EventItem={id?:string;date:string;title:string;minutes?:number};
+type EventItem={id?:string;date:string;title:string;start_at?:string;minutes?:number};
 const dayKey=(d:Date)=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
 const dateLabel=(s:string)=>new Date(s+'T12:00:00').toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
 const localEvents=():EventItem[]=>{try{const v=JSON.parse(localStorage.getItem('lecture-study-calendar')||'[]');return Array.isArray(v)?v:[];}catch{return[];}};
@@ -27,7 +27,22 @@ export default function DashboardPage(){
   void read<Activity>('activity',URL+'/rest/v1/study_activity?select=id,kind,ref_id,day,created_at&user_id=eq.'+encodeURIComponent(user.id)+'&order=day.desc',setActivity);
   void read<Session>('grades',URL+'/rest/v1/assistant_sessions?select=id,title,file_name,result,type,created_at,updated_at&user_id=eq.'+encodeURIComponent(user.id)+'&order=updated_at.desc',setSessions);
   void read<FileItem>('files',URL+'/rest/v1/files?select=id,name,created_at&owner_id=eq.'+encodeURIComponent(user.id)+'&order=created_at.desc&limit=5',setFiles);
-  try{setEvents(localEvents());setStates(s=>({...s,calendar:'ready'}));}catch{setStates(s=>({...s,calendar:'error'}));}
+  try{
+   const [ownedResponse,inviteResponse]=await Promise.all([
+    authenticatedFetch(URL+'/rest/v1/calendar_events?select=id,title,start_at,end_at,owner_id&owner_id=eq.'+encodeURIComponent(user.id)+'&order=start_at.asc&limit=500',{headers:{apikey:KEY}}),
+    authenticatedFetch(URL+'/rest/v1/calendar_event_invites?select=event_id&user_id=eq.'+encodeURIComponent(user.id)+'&limit=500',{headers:{apikey:KEY}})
+   ]);
+   const [owned,invites]=await Promise.all([ownedResponse.json(),inviteResponse.json()]);
+   if(!ownedResponse.ok||!inviteResponse.ok)throw new Error('Calendar unavailable');
+   const ids=[...new Set((Array.isArray(invites)?invites:[]).map((x:any)=>String(x.event_id)).filter(Boolean))];
+   const invitedResponse=ids.length?await authenticatedFetch(URL+'/rest/v1/calendar_events?select=id,title,start_at,end_at,owner_id&id=in.('+ids.join(',')+')&order=start_at.asc&limit=500',{headers:{apikey:KEY}}):null;
+   const invited=invitedResponse?await invitedResponse.json():[];
+   if(invitedResponse&&!invitedResponse.ok)throw new Error('Calendar unavailable');
+   const byId=new Map<string,any>();
+   [...(Array.isArray(owned)?owned:[]),...(Array.isArray(invited)?invited:[])].forEach((e:any)=>byId.set(e.id,e));
+   setEvents([...byId.values()].filter((e:any)=>e.title&&e.start_at).map((e:any)=>({id:e.id,title:e.title,date:dayKey(new Date(e.start_at)),start_at:e.start_at})));
+   setStates(s=>({...s,calendar:'ready'}));
+  }catch{setStates(s=>({...s,calendar:'error'}));}
  };
  useEffect(()=>{void load();},[user?.id]);
  const scoreSessions=useMemo(()=>sessions.filter(s=>Number.isFinite(Number(s.result?.gradeResult?.score))).sort((a,b)=>a.created_at.localeCompare(b.created_at)).slice(-10),[sessions]);
@@ -36,7 +51,20 @@ export default function DashboardPage(){
  const today=dayKey(new Date());
  const week=Array.from({length:7},(_,i)=>{const d=new Date();d.setDate(d.getDate()-(6-i));return dayKey(d);});
  const streak=useMemo(()=>{let n=0;const d=new Date();while(activeDays.has(dayKey(d))){n++;d.setDate(d.getDate()-1);}return n;},[activeDays]);
- const goalProgress=(g:Goal)=>g.completed_at?g.target_value:Number(g.confirmed_value||0);
+ const goalProgress=(g:Goal)=>{
+  if(g.completed_at)return Number(g.target_value);
+  if(g.value_edited)return Number(g.confirmed_value||0);
+  if(g.type==='score'){
+   const matches=sessions.filter(s=>String(s.result?.reportAssignmentName||s.file_name||'').toLowerCase()===String(g.source_ref||'').toLowerCase()).map(s=>Number(s.result?.gradeResult?.score)).filter(Number.isFinite);
+   return matches.length?Math.max(...matches):0;
+  }
+  if(g.type==='habit'){
+   const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-((d.getDay()+6)%7));
+   const start=dayKey(d);
+   return new Set(activity.filter(a=>a.day>=start&&a.day<=today).map(a=>a.day)).size;
+  }
+  return Number(g.confirmed_value||0);
+ };
  const topGoals=goals.filter(g=>!g.completed_at).sort((a,b)=>(a.due_date||'9999').localeCompare(b.due_date||'9999')).slice(0,3);
  const upcomingGoals=goals.filter(g=>!g.completed_at&&g.due_date&&g.due_date>=today).map(g=>({date:g.due_date!,title:g.title,href:'/goals'}));
  const upcomingEvents=events.filter(e=>e.date>=today).map(e=>({date:e.date,title:e.title,href:'/calendar'}));
