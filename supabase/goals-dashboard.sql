@@ -23,7 +23,7 @@ create table if not exists public.study_activity (
   ref_id text not null,
   count integer not null default 1 check (count > 0),
   day date not null,
-  created_at timestamptz not null default now(),
+  created_at timestamptz not null default now()
 );
 
 create index if not exists goals_user_created_idx on public.goals (user_id, created_at desc);
