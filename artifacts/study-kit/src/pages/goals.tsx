@@ -60,6 +60,8 @@ export default function GoalsPage() {
   const valueFor=(goal:Goal)=>goal.value_edited?Number(goal.confirmed_value||0):goal.type==='score'?scoreFor(goal):goal.type==='habit'?new Set(activity.filter(a=>a.day>=monday()&&a.day<=localDay()).map(a=>a.day)).size:goal.type==='material'?Number(goal.confirmed_value||0):Number(goal.confirmed_value||0);
   const saveGoal=async(event:FormEvent)=>{
     event.preventDefault();
+    setError('');
+    setErrorDetail('');
     if(!user?.id||!title.trim())return;
     const numericTarget=Number(target);
     if(!Number.isFinite(numericTarget)||numericTarget<=0){
