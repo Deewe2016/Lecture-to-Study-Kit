@@ -1,12 +1,27 @@
 import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { authenticatedFetch, getStoredUser } from '@/lib/auth';
+
+const ACTIVITY_URL = (import.meta.env.VITE_SUPABASE_URL || '').replace(/\\/$/, '') + '/rest/v1/study_activity';
+const ACTIVITY_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
+function logFlashcardReview(deckId: string, cardId: string) {
+  const user = getStoredUser();
+  if (!user?.id || !deckId) return;
+  const now = new Date();
+  const day = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
+  void authenticatedFetch(ACTIVITY_URL + '?on_conflict=user_id,kind,ref_id,day', {
+    method: 'POST',
+    headers: { apikey: ACTIVITY_KEY, 'Content-Type': 'application/json', Prefer: 'resolution=ignore-duplicates,return=minimal' },
+    body: JSON.stringify({ user_id: user.id, kind: 'flashcards_reviewed', ref_id: deckId + ':' + cardId, count: 1, day }),
+  }).catch(error => console.error('[Flexus] Could not log flashcard review:', error));
+}
 
 export type FlashcardItem = { id?: string; front: string; back: string; hint?: string | null; chapterId?: string };
 export type QuizQuestion = { id?: string; prompt: string; options: string[]; answer: number; explanation: string; difficulty?: string };
 export type PlanDay = { day: number; label?: string; focus: string; tasks: string[]; minutes?: number };
 
-export function FlashcardViewer({ cards, reviewedIds = [], onMarkReviewed, chapterNames = {} }: {
-  cards: FlashcardItem[]; reviewedIds?: string[]; onMarkReviewed?: (id: string) => void; chapterNames?: Record<string, string>;
+export function FlashcardViewer({ cards, reviewedIds = [], onMarkReviewed, chapterNames = {}, activityRef = '' }: {
+  cards: FlashcardItem[]; reviewedIds?: string[]; onMarkReviewed?: (id: string) => void; chapterNames?: Record<string, string>; activityRef?: string;
 }) {
   const [index, setIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);
@@ -20,12 +35,12 @@ export function FlashcardViewer({ cards, reviewedIds = [], onMarkReviewed, chapt
     <div className="flex items-end justify-between"><div><p className="font-mono text-[10px] uppercase tracking-[.2em] text-primary">Flashcards</p><h2 className="mt-3 font-serif text-3xl tracking-[-.03em]">One card at a time.</h2></div><span className="font-mono text-xs text-muted-foreground">{index + 1} / {cards.length}</span></div>
     <div className="flashcard-scene mt-8">
       <div className={flipped ? "flashcard-inner is-flipped" : "flashcard-inner"}>
-        <button type="button" onClick={() => setFlipped(false)} className="flashcard-face paper-surface flex flex-col justify-between rounded-2xl p-7 text-left shadow-lg sm:p-12">
+        <button type="button" onClick={() => { setFlipped(true); if (activityRef) logFlashcardReview(activityRef, cardId); }} className="flashcard-face paper-surface flex flex-col justify-between rounded-2xl p-7 text-left shadow-lg sm:p-12">
           <span className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-[.18em]"><span>Question</span><span>{reviewed ? 'Reviewed' : 'In progress'}</span></span>
           <span className="flex min-h-[205px] flex-col justify-center"><span className="font-serif text-3xl leading-snug tracking-[-.03em] sm:text-4xl">{card.front}</span>{card.hint && <span className="mt-5 text-xs italic opacity-70">Hint: {card.hint}</span>}</span>
           <span className="flex items-center justify-between border-t border-slate-900/10 pt-5 text-xs"><span className="font-semibold">Click to flip</span><span>{chapterNames[card.chapterId || ''] || ''}</span></span>
         </button>
-        <button type="button" onClick={() => setFlipped(true)} className="flashcard-face flashcard-back flex flex-col justify-between rounded-2xl p-7 text-left shadow-lg sm:p-12">
+        <button type="button" onClick={() => { setFlipped(false); }} className="flashcard-face flashcard-back flex flex-col justify-between rounded-2xl p-7 text-left shadow-lg sm:p-12">
           <span className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-[.18em]"><span>Answer</span><span>{reviewed ? 'Reviewed' : 'In progress'}</span></span>
           <span className="flex min-h-[205px] flex-col justify-center"><span className="font-serif text-3xl leading-snug tracking-[-.03em] sm:text-4xl">{card.back}</span></span>
           <span className="flex items-center justify-between border-t border-slate-900/10 pt-5 text-xs"><span className="font-semibold">Click to flip back</span><span>{chapterNames[card.chapterId || ''] || ''}</span></span>
