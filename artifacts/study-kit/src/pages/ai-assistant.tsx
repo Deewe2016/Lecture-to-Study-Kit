@@ -26,6 +26,18 @@ const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL || '').replace(/\/$/, ''
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker;
 
+function recordStudyActivity(kind: 'graded' | 'created', refId: string) {
+  const user = getStoredUser();
+  if (!user?.id) return;
+  const now = new Date();
+  const day = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
+  void authenticatedFetch(SUPABASE_URL + '/rest/v1/study_activity', {
+    method: 'POST',
+    headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+    body: JSON.stringify({ user_id: user.id, kind, ref_id: refId, count: 1, day }),
+  }).catch(error => console.error('[Flexus] Could not log study activity:', error));
+}
+
 const markdownParser = new Marked({ gfm: true });
 markdownParser.use({
   renderer: {
