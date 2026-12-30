@@ -1392,3 +1392,18 @@ button:disabled {
 @media (prefers-reduced-motion: reduce) {
   .saved-creation-preview-skeleton > div { animation: none; }
 }
+
+/* Goals and Dashboard progress indicators */
+.flexus-progress {
+  display: block;
+  width: 100%;
+  height: 0.5rem;
+  overflow: hidden;
+  border: 0;
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  appearance: none;
+}
+.flexus-progress::-webkit-progress-bar { background: var(--bg-secondary); border-radius: 999px; }
+.flexus-progress::-webkit-progress-value { background: var(--accent); border-radius: 999px; }
+.flexus-progress::-moz-progress-bar { background: var(--accent); border-radius: 999px; }
