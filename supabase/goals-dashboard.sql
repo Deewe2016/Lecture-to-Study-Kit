@@ -28,7 +28,8 @@ create table if not exists public.study_activity (
 
 create index if not exists goals_user_created_idx on public.goals (user_id, created_at desc);
 create index if not exists goals_user_due_idx on public.goals (user_id, due_date);
-create unique index if not exists study_activity_user_kind_ref_day_uidx on public.study_activity (user_id, kind, ref_id, day);\ncreate index if not exists study_activity_user_day_idx on public.study_activity (user_id, day desc);
+create unique index if not exists study_activity_user_kind_ref_day_uidx on public.study_activity (user_id, kind, ref_id, day);
+create index if not exists study_activity_user_day_idx on public.study_activity (user_id, day desc);
 create index if not exists study_activity_user_kind_day_idx on public.study_activity (user_id, kind, day desc);
 
 alter table public.goals enable row level security;
