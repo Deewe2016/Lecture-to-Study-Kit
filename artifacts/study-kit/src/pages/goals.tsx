@@ -54,7 +54,7 @@ export default function GoalsPage() {
     const scores=sessions.filter(s=>String(s.result?.reportAssignmentName||s.file_name||'').toLowerCase()===String(goal.source_ref||'').toLowerCase()&&Number.isFinite(Number(s.result?.gradeResult?.score))).map(s=>Number(s.result.gradeResult.score));
     return scores.length?Math.max(...scores):0;
   };
-  const suggestedFor=(goal:Goal)=>activity.filter(a=>a.kind==='flashcards_reviewed'&&a.ref_id.startsWith(String(goal.source_ref||'')+':')).length;
+  const suggestedFor=(goal:Goal)=>new Set(activity.filter(a=>a.kind==='flashcards_reviewed'&&a.ref_id.startsWith(String(goal.source_ref||'')+':')).map(a=>a.ref_id)).size;
   const valueFor=(goal:Goal)=>goal.value_edited?Number(goal.confirmed_value||0):goal.type==='score'?scoreFor(goal):goal.type==='habit'?new Set(activity.filter(a=>a.day>=monday()&&a.day<=localDay()).map(a=>a.day)).size:goal.type==='material'?Number(goal.confirmed_value||0):Number(goal.confirmed_value||0);
   const saveGoal=async(event:FormEvent)=>{
     event.preventDefault();if(!user?.id||!title.trim())return;
