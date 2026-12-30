@@ -22,6 +22,7 @@ export default function GoalsPage() {
   const [decks,setDecks]=useState<Array<{id:string;title:string;flashcards?:any[]}>>([]);
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');
+  const [errorDetail,setErrorDetail]=useState('');
   const [formOpen,setFormOpen]=useState(false);
   const [editing,setEditing]=useState<Goal|null>(null);
   const [title,setTitle]=useState('');
@@ -58,13 +59,56 @@ export default function GoalsPage() {
   const suggestedFor=(goal:Goal)=>new Set(activity.filter(a=>a.kind==='flashcards_reviewed'&&a.ref_id.startsWith(String(goal.source_ref||'')+':')).map(a=>a.ref_id)).size;
   const valueFor=(goal:Goal)=>goal.value_edited?Number(goal.confirmed_value||0):goal.type==='score'?scoreFor(goal):goal.type==='habit'?new Set(activity.filter(a=>a.day>=monday()&&a.day<=localDay()).map(a=>a.day)).size:goal.type==='material'?Number(goal.confirmed_value||0):Number(goal.confirmed_value||0);
   const saveGoal=async(event:FormEvent)=>{
-    event.preventDefault();if(!user?.id||!title.trim())return;
-    const body={user_id:user.id,title:title.trim(),type,target_value:Math.max(1,Number(target)||1),unit_label:unit.trim()||null,due_date:due||null,source_ref:(type==='score'||type==='material')?source||null:null,confirmed_value:editing?.confirmed_value||0,value_edited:editing?.value_edited||false};
+    event.preventDefault();
+    if(!user?.id||!title.trim())return;
+    const numericTarget=Number(target);
+    if(!Number.isFinite(numericTarget)||numericTarget<=0){
+      setError('Could not save this goal.');
+      setErrorDetail('Target must be a number greater than zero.');
+      return;
+    }
+    const body={
+      user_id:user.id,
+      title:title.trim(),
+      type,
+      target_value:numericTarget,
+      unit_label:unit.trim()||null,
+      due_date:due.trim()?due.trim():null,
+      source_ref:(type==='score'||type==='material')?(source.trim()||null):null,
+      confirmed_value:Number(editing?.confirmed_value||0),
+      value_edited:Boolean(editing?.value_edited||false)
+    };
     try{
-      const response=await authenticatedFetch(URL+'/rest/v1/goals'+(editing?'?id=eq.'+editing.id:''),{method:editing?'PATCH':'POST',headers:{...headers(),Prefer:'return=representation'},body:JSON.stringify(body)});
-      if(!response.ok)throw new Error('Could not save this goal.');
+      const response=await authenticatedFetch(URL+'/rest/v1/goals'+(editing?'?id=eq.'+encodeURIComponent(editing.id):''),{
+        method:editing?'PATCH':'POST',
+        headers:{...headers(),Prefer:'return=representation'},
+        body:JSON.stringify(body)
+      });
+      if(!response.ok){
+        const raw=await response.text().catch(()=> '');
+        let supabaseError:any={message:raw||response.statusText,code:'',details:'',hint:''};
+        try{const parsed=JSON.parse(raw);supabaseError={message:parsed.message||parsed.msg||parsed.error||raw,code:parsed.code||'',details:parsed.details||'',hint:parsed.hint||''};}catch{}
+        console.error('[Flexus] Goal save failed', {
+          message:supabaseError.message,
+          code:supabaseError.code,
+          details:supabaseError.details,
+          hint:supabaseError.hint,
+          status:response.status
+        });
+        const shortDetail=[supabaseError.code,supabaseError.message].filter(Boolean).join(' · ').slice(0,220);
+        setError('Could not save this goal.');
+        setErrorDetail(shortDetail||'Supabase rejected the request.');
+        return;
+      }
+      setError('');
+      setErrorDetail('');
       setFormOpen(false);setEditing(null);setTitle('');setDue('');setSource('');await load();
-    }catch(e){setError(e instanceof Error?e.message:'Could not save this goal.');}
+    }catch(e){
+      const failure=e instanceof Error?e.message:String(e);
+      console.error('[Flexus] Goal save failed', {message:failure,code:'',details:'',hint:''});
+      setError('Could not save this goal.');
+      setErrorDetail(failure.slice(0,220));
+    }
   };
   const openEdit=(goal:Goal)=>{setEditing(goal);setTitle(goal.title);setType(goal.type);setTarget(String(goal.target_value));setUnit(goal.unit_label||'');setDue(goal.due_date||'');setSource(goal.source_ref||'');setFormOpen(true);setMenuId('');};
   const update=async(goal:Goal,patch:Partial<Goal>)=>{
@@ -79,7 +123,7 @@ export default function GoalsPage() {
 
   return <div className="mx-auto w-full max-w-6xl px-5 py-8 sm:px-8">
     <div className="mb-7 flex flex-wrap items-end justify-between gap-4"><div><p className="text-xs uppercase tracking-[.18em] text-muted-foreground">Workspace</p><h1 className="mt-2 text-3xl font-semibold tracking-tight">Goals</h1><p className="mt-2 text-sm text-muted-foreground">Set targets and track progress from your study activity.</p></div><button onClick={createNew} className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground">New goal</button></div>
-    {error&&<div role="alert" className="mb-5 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm">{error}<button className="ml-3 underline" onClick={()=>setError('')}>Dismiss</button></div>}
+    {error&&<div role="alert" className="mb-5 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm">{error}{errorDetail&&<p className="mt-1 text-xs text-muted-foreground">{errorDetail}</p>}<button className="ml-3 underline" onClick={()=>{setError('');setErrorDetail('');}}>Dismiss</button></div>}
     {formOpen&&<form onSubmit={saveGoal} className="mb-6 grid gap-4 rounded-xl border border-border bg-card p-5 sm:grid-cols-2">
       <label className="grid gap-1.5 text-sm sm:col-span-2">Title<input required value={title} onChange={e=>setTitle(e.target.value)} className="rounded-lg border border-border bg-background px-3 py-2"/></label>
       <label className="grid gap-1.5 text-sm">Type<select value={type} onChange={e=>{const v=e.target.value as Goal['type'];setType(v);setUnit(v==='habit'?'days per week':v==='score'?'points':v==='material'?'cards':'tasks');setSource('');}} className="rounded-lg border border-border bg-background px-3 py-2"><option value="score">Score</option><option value="habit">Habit</option><option value="material">Material</option><option value="task">Task</option></select></label>
