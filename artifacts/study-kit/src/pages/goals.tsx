@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { Link } from 'wouter';
 import { authenticatedFetch, getStoredUser } from '@/lib/auth';
+import { loadKits } from '@/lib/kit-store';
 
 const URL = (import.meta.env.VITE_SUPABASE_URL || '').replace(/\/$/, '');
 const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
@@ -44,7 +45,7 @@ export default function GoalsPage() {
       const [gr,ar,sr]=await Promise.all([g.json(),a.json(),s.json()]);
       if(!g.ok||!a.ok||!s.ok)throw new Error('Could not load your goals and progress.');
       setGoals(Array.isArray(gr)?gr:[]);setActivity(Array.isArray(ar)?ar:[]);setSessions(Array.isArray(sr)?sr:[]);
-      try{const saved=JSON.parse(localStorage.getItem('lecture-study-kits')||'[]');setDecks(Array.isArray(saved)?saved.filter((x:any)=>x?.id&&Array.isArray(x.flashcards)):[]);}catch{setDecks([]);}
+      try{const saved=await loadKits();setDecks(Array.isArray(saved)?saved.filter((x:any)=>x?.id&&Array.isArray(x.flashcards)):[]);}catch{setDecks([]);}
     }catch(e){setError(e instanceof Error?e.message:'Could not load Goals.');}
     finally{setLoading(false);}
   };
