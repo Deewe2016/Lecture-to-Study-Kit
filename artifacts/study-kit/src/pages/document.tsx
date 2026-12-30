@@ -728,8 +728,8 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
       <main className="document-editor-error">
         <div>
           <p>{error || 'Could not open this document.'}</p>
-          <button type="button" className="document-editor-button" onClick={() => window.location.assign('/files')}>
-            Back to Files
+          <button type="button" className="document-editor-button" onClick={() => window.location.assign('/dashboard')}>
+            Back to Dashboard
           </button>
         </div>
       </main>
@@ -741,8 +741,8 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
   return (
     <main className="document-editor-page">
       <header className="document-editor-header">
-        <button type="button" className="document-editor-button" onClick={() => void save().then(() => window.location.assign('/files'))}>
-          Back to Files
+        <button type="button" className="document-editor-button" onClick={() => void save().then(() => window.location.assign('/dashboard'))}>
+          Back to Dashboard
         </button>
         <input
           className="document-editor-title"
