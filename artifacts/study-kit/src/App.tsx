@@ -3489,7 +3489,7 @@ function CalendarPage() {
 
 function Flashcards({ kit, progress, update }: { kit: LocalKit; progress: Progress; update: (patch: Partial<Progress>) => void }) {
   const chapterNames = Object.fromEntries(kit.chapters.map(chapter => [chapter.id, chapter.title]));
-  return <FlashcardViewer cards={kit.flashcards} reviewedIds={progress.reviewed} chapterNames={chapterNames} onMarkReviewed={id => { if (!progress.reviewed.includes(id)) update({ reviewed: [...progress.reviewed, id] }); }} />;
+  return <FlashcardViewer cards={kit.flashcards} reviewedIds={progress.reviewed} chapterNames={chapterNames} activityRef={kit.id} onMarkReviewed={id => { if (!progress.reviewed.includes(id)) update({ reviewed: [...progress.reviewed, id] }); }} />;
 }
 
 function PracticeExam({ kit, progress, update }: { kit: LocalKit; progress: Progress; update: (patch: Partial<Progress>) => void }) {
