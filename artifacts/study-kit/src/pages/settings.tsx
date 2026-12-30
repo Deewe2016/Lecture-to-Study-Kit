@@ -57,8 +57,8 @@ export default function SettingsPage() {
   return (
     <main className="workspace-main mx-auto w-full max-w-3xl space-y-6 px-5 py-8 md:px-8">
       <header>
-        <Link href="/files" className="focus-ring inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
-          <ArrowLeft size={16} /> Back to Files
+        <Link href="/dashboard" className="focus-ring inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
+          <ArrowLeft size={16} /> Back to Dashboard
         </Link>
         <p className="mt-6 text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">Account</p>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight">Settings</h1>
