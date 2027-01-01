@@ -703,7 +703,9 @@ export default function AiAssistantPage() {
       console.error('[Flexus] Could not save generated material to Assistant history', historyError);
       setSessionSaveStatus('error');
       setNotice('Could not save to history. Your generated material is still available here.');
+      return false;
     }
+    return true;
   };
   const selectCreation = (creation: AssistantCreation) => {
     setCreateError(''); setCreateErrorDetail(''); setActiveCreationId(creation.id);
@@ -727,9 +729,10 @@ export default function AiAssistantPage() {
     const next = replacementId
       ? creations.map(item => item.id === replacementId ? { ...creation, id: replacementId } : item)
       : [...creations, creation];
-    await persistCreations(next);
+    const saved = await persistCreations(next);
     replaceCreationIdRef.current = '';
     setReplaceCreationId('');
+    return saved;
   };
   const regenerateCreation = (creation: AssistantCreation) => {
     const prompt = creation.type === 'flashcards' ? 'Regenerate flashcards focused on the same learning gaps.' : creation.type === 'quiz' ? 'Regenerate a practice quiz focused on the same learning gaps.' : creation.type === 'plan' ? 'Regenerate a study plan to practice these topics.' : creation.type === 'interactive' ? 'Regenerate this interactive study activity.' : 'Regenerate this study document.';
@@ -908,8 +911,8 @@ export default function AiAssistantPage() {
     const rows = await created.json().catch(() => []);
     if (!created.ok || !rows?.[0]?.id) throw new Error('Generation failed. Please try again.');
     const creation: AssistantCreation = { id: crypto.randomUUID(), type: 'document', title, content: { documentId: rows[0].id }, created_at: new Date().toISOString() };
-    await saveCreation(creation);
-    setNotice('Study document saved in this Assistant session and Files.');
+    const historySaved = await saveCreation(creation);
+    setNotice(historySaved ? 'Study document saved in Files and Assistant history.' : 'Could not save to history. Your generated document is still available in Files.');
     setCreateProgress('');
   };
 
@@ -918,7 +921,6 @@ export default function AiAssistantPage() {
     const material = sourceText.trim();
     if (!instruction && !material && !sourceImageDataUrl) { setCreateError('Describe what you want to create or attach a source file.'); return; }
     if (!user?.id) { setCreateError('Please sign in before creating study material.'); return; }
-    const profileMissing = !(Number.isInteger(Number(user.age)) && Number(user.age) > 0) || !String(user.grade || '').trim();
     const generationProfile = {
       age: Number.isInteger(Number(user.age)) && Number(user.age) > 0 ? Number(user.age) : 13,
       grade: String(user.grade || '').trim() || 'Middle school',
