@@ -12,8 +12,8 @@ export default async function handler(req, res) {
     : sourceFileId ? "/files?fileId=" + encodeURIComponent(sourceFileId) : "";
   const imageDataUrl = typeof body.imageDataUrl === "string" && /^data:image\/(png|jpeg);base64,/.test(body.imageDataUrl) ? body.imageDataUrl : "";
   const profile = body.profile && typeof body.profile === "object" ? body.profile : {};
-  const age = Number.isInteger(Number(profile.age)) && Number(profile.age) > 0 ? Number(profile.age) : null;
-  const grade = typeof profile.grade === "string" && profile.grade.trim() ? profile.grade.trim() : "Not provided";
+  const age = Number.isInteger(Number(profile.age)) && Number(profile.age) > 0 ? Number(profile.age) : 13;
+  const grade = typeof profile.grade === "string" && profile.grade.trim() ? profile.grade.trim() : "Middle school";
   const attachedFileName = sourceName;
   const gradeReport = body.gradeReport && typeof body.gradeReport === "object" ? {
     rubric: body.gradeReport.rubric || null,
