@@ -69,14 +69,14 @@ export default function GoalsPage(){
  )).map(s=>({score:Number(s.result.gradeResult.score),created_at:s.created_at})).sort((a,b)=>a.created_at.localeCompare(b.created_at));
  const reviewedFor=(goal:Goal)=>{if(!goal.link?.item_id)return 0;return new Set(activity.filter(a=>a.kind==='flashcards_reviewed'&&a.ref_id.startsWith(goal.link!.item_id+':')&&a.day>=goal.created_at.slice(0,10)).map(a=>a.ref_id)).size;};
  const setFor=(goal:Goal)=>sets.find(s=>s.id===goal.link?.item_id);
- const deletedLink=(goal:Goal)=>Boolean(goal.link&&(goal.link.kind==='set'&&!setFor(goal)||goal.link.kind==='file'&&goal.link.file_id&&!files.some(f=>f.id===goal.link!.file_id)));
+ const deletedLink=(goal:Goal)=>Boolean(goal.link&&(goal.link.kind==='set'&&!setFor(goal)||goal.link.kind==='file'&&goal.link.file_id&&!files.some(f=>f.id===goal.link!.file_id)&&!sessions.some(s=>String(s.result?.fileId||s.result?.file_id||'')===goal.link!.file_id)));
  const progress=(goal:Goal)=>goal.value_edited?Number(goal.confirmed_value||0):goal.type==='habit'?habitDays():goal.type==='score'?(gradeRows(goal).at(-1)?.score||0):goal.type==='set'?reviewedFor(goal):Number(goal.confirmed_value||0);
  const statusFor=(goal:Goal)=>goal.status==='paused'?'Paused':goal.status==='archived'?'Archived':goal.status==='done'?'Done':goal.type==='habit'?(habitDays()+(7-((new Date().getDay()+6)%7))>=goal.target_value?'On track':'Behind'):'Active';
 
  const createNew=()=>{setEditing(null);setStep(1);setTitle('');setType('habit');setTarget('4');setDue('');setLinkMode('none');setLinkValue('');setAssignmentName('');setFormOpen(true);};
  const chooseType=(v:GoalType)=>{setType(v);setStep(2);setTarget(v==='habit'?'4':v==='score'?'90':v==='set'?'20':'1');setDue('');setLinkMode('none');setLinkValue('');setAssignmentName('');};
  const openEdit=(g:Goal)=>{setEditing(g);setStep(2);setTitle(g.title);setType(g.type);setTarget(String(g.target_value));setDue(g.due_date||'');setLinkMode(g.link?.kind==='set'?'set':g.link?.kind==='file'?'file':'none');setLinkValue(g.link?.item_id||g.link?.file_id||'');setAssignmentName(g.link?.match_key||'');setFormOpen(true);setMenuId('');};
- const makeLink=():GoalLink|null=>{if(type==='set'&&linkMode==='set'&&linkValue){const item=sets.find(x=>x.id===linkValue);return {kind:'set',item_id:linkValue,session_id:item?.sessionId||null,match_key:item?.matchKey||linkValue};}if(type==='score'){if(linkMode==='file'&&linkValue){const f=files.find(x=>x.id===linkValue);return {kind:'file',file_id:linkValue,match_key:f?.name||''};}if(linkMode==='name'&&assignmentName.trim())return {kind:'grade',match_key:assignmentName.trim()};}return null;};
+ const makeLink=():GoalLink|null=>{if(type==='set'&&linkMode==='set'&&linkValue){const item=sets.find(x=>x.id===linkValue);return {kind:'set',item_id:linkValue,session_id:item?.sessionId||null,match_key:item?.matchKey||linkValue};}if(type==='score'){if(linkMode==='file'&&linkValue){const f=files.find(x=>x.id===linkValue);return {kind:'file',file_id:linkValue,match_key:f?.name||assignmentName||''};}if(linkMode==='name'&&assignmentName.trim())return {kind:'grade',match_key:assignmentName.trim()};}return null;};
  const saveGoal=async(e:FormEvent)=>{
   e.preventDefault();setError('');setErrorDetail('');
   if(!user?.id||!title.trim())return;
