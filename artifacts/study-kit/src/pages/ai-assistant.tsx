@@ -683,18 +683,27 @@ export default function AiAssistantPage() {
     setCreations(nextCreations);
     const latest = nextCreations.find(item => item.id === activeCreationId) || nextCreations.slice().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
     setActiveCreationId(latest?.id || '');
-    if (!user?.id) throw new Error('Please sign in to save Assistant history.');
-    if (!activeSessionId) {
-      await createAssistantSession(gradeResult && rubric ? 'grade' : 'create', sessionTitle || sourceName || 'Study session', { creations: nextCreations, result: { activeCreationId: latest?.id || '' } });
-      return;
+    try {
+      if (!user?.id) throw new Error('No signed-in user is available for session history.');
+      if (!activeSessionId) {
+        await createAssistantSession(gradeResult && rubric ? 'grade' : 'create', sessionTitle || sourceName || 'Study session', { creations: nextCreations, result: { activeCreationId: latest?.id || '' } });
+        return;
+      }
+      const current = sessionPayload();
+      const payload = { ...current, result: { ...(current.result as Record<string, unknown>), activeCreationId: latest?.id || '' }, creations: nextCreations };
+      const response = await authenticatedFetch(sessionUrl + '?id=eq.' + encodeURIComponent(activeSessionId) + '&user_id=eq.' + encodeURIComponent(user.id), { method: 'PATCH', headers: sessionHeaders(), body: JSON.stringify(payload) });
+      if (!response.ok) {
+        const body = await response.text().catch(() => '');
+        throw new Error('HTTP ' + response.status + (body ? ': ' + body.slice(0, 180) : ''));
+      }
+      const updatedAt = new Date().toISOString();
+      setSessions(previous => previous.map(item => item.id === activeSessionId ? { ...item, ...payload, updated_at: updatedAt } : item).sort((a, b) => b.updated_at.localeCompare(a.updated_at)));
+      setSessionSaveStatus('saved');
+    } catch (historyError) {
+      console.error('[Flexus] Could not save generated material to Assistant history', historyError);
+      setSessionSaveStatus('error');
+      setNotice('Could not save to history. Your generated material is still available here.');
     }
-    const current = sessionPayload();
-    const payload = { ...current, result: { ...(current.result as Record<string, unknown>), activeCreationId: latest?.id || '' }, creations: nextCreations };
-    const response = await authenticatedFetch(sessionUrl + '?id=eq.' + encodeURIComponent(activeSessionId) + '&user_id=eq.' + encodeURIComponent(user.id), { method: 'PATCH', headers: sessionHeaders(), body: JSON.stringify(payload) });
-    if (!response.ok) { setSessionSaveStatus('error'); throw new Error('Could not save this creation to the session.'); }
-    const updatedAt = new Date().toISOString();
-    setSessions(previous => previous.map(item => item.id === activeSessionId ? { ...item, ...payload, updated_at: updatedAt } : item).sort((a, b) => b.updated_at.localeCompare(a.updated_at)));
-    setSessionSaveStatus('saved');
   };
   const selectCreation = (creation: AssistantCreation) => {
     setCreateError(''); setCreateErrorDetail(''); setActiveCreationId(creation.id);
@@ -909,6 +918,11 @@ export default function AiAssistantPage() {
     const material = sourceText.trim();
     if (!instruction && !material && !sourceImageDataUrl) { setCreateError('Describe what you want to create or attach a source file.'); return; }
     if (!user?.id) { setCreateError('Please sign in before creating study material.'); return; }
+    const profileMissing = !(Number.isInteger(Number(user.age)) && Number(user.age) > 0) || !String(user.grade || '').trim();
+    const generationProfile = {
+      age: Number.isInteger(Number(user.age)) && Number(user.age) > 0 ? Number(user.age) : 13,
+      grade: String(user.grade || '').trim() || 'Middle school',
+    };
     const gradeContext = useGradeReport && rubric && gradeResult ? { rubric, score: gradeResult.score, grade: gradeResult.grade, summary: gradeResult.summary, categories: gradeResult.categories, strengths: gradeResult.strengths, nextSteps: gradeResult.nextSteps, targetedHints: gradeResult.targetedHints || [], weakCategories: gradeResult.categories.filter(category => { const ratio = category.maxScore > 0 ? category.score / category.maxScore : 1; return ratio < 0.6 || /fail|needs improvement|below expectations/i.test(String(category.status || '')); }).map(category => category.name) } : null;
     const gradePromptContext = gradeContext ? '\n\nGRADE REPORT CONTEXT (use this to target learning):\n' + JSON.stringify(gradeContext).slice(0, 14000) + '\nFocus on the student\'s mistakes and weak categories, use feedback and hints to address specific gaps, and calibrate tone and difficulty to the student\'s age and school grade.' : '';
     const requestText = [instruction, material ? '\n\nSOURCE MATERIAL:\n' + contentWithAnnotations() : '', gradePromptContext].filter(Boolean).join('');
@@ -921,7 +935,7 @@ export default function AiAssistantPage() {
     try {
       if (kind === 'interactive') {
         setCreateProgress('Building your interactive activity…');
-        const response = await fetch('/api/generate-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction, source: combined, sourceName, sourceFileId, sourceUrl, imageDataUrl: sourceImageDataUrl || undefined, profile: { age: user.age ?? null, grade: user.grade || 'Not provided' }, gradeReport: gradeContext }) });
+        const response = await fetch('/api/generate-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction, source: combined, sourceName, sourceFileId, sourceUrl, imageDataUrl: sourceImageDataUrl || undefined, profile: generationProfile, gradeReport: gradeContext }) });
         const payload = await response.json().catch(() => null);
         if (!response.ok) throw Object.assign(new Error('Generation failed. Please try again.'), { statusCode: response.status, finishReason: payload?.finishReason || payload?.finish_reason || payload?.choices?.[0]?.finish_reason, validationReason: payload?.validationReason || payload?.error || 'Generation endpoint returned an unsuccessful response.' });
         if (payload?.document?.type === 'doc') {
@@ -951,7 +965,7 @@ export default function AiAssistantPage() {
           body: JSON.stringify({
             instruction, materialType, source: combined, sourceName, sourceFileId, sourceUrl,
             imageDataUrl: sourceImageDataUrl || undefined,
-            profile: { age: user.age ?? null, grade: user.grade || 'Not provided' },
+            profile: generationProfile,
             gradeReport: gradeContext,
           }),
         });
@@ -984,18 +998,23 @@ export default function AiAssistantPage() {
         const existing = raw ? JSON.parse(raw) : [];
         if (!Array.isArray(existing)) throw new Error('Generation failed. Please try again.');
         localStorage.setItem('lecture-study-kits', JSON.stringify([kit, ...existing.filter((item: any) => item?.id !== kit.id)]));
-        await saveKit(kit);
+        try {
+          await saveKit(kit);
+        } catch (historyError) {
+          console.error('[Flexus] Could not save generated material to Files/history', historyError);
+          setNotice('Could not save to history. Your generated material is still available here.');
+        }
         const savedContent = materialType === 'flashcards' ? { kitId: kit.id, flashcards: cards } : materialType === 'quiz' ? { kitId: kit.id, questions } : { kitId: kit.id, reviewPlan };
         const creation: AssistantCreation = { id: crypto.randomUUID(), type: materialType === 'studyPlan' ? 'plan' : materialType, title, content: savedContent, created_at: new Date().toISOString() };
         await saveCreation(creation);
-        setNotice(materialType === 'flashcards' ? 'Flashcards saved in this Assistant session and Files.' : materialType === 'quiz' ? 'Quiz saved in this Assistant session and Files.' : 'Study plan saved in this Assistant session and Files.');
+        if (!notice.startsWith('Could not save to history')) setNotice(materialType === 'flashcards' ? 'Flashcards generated and saved in Files.' : materialType === 'quiz' ? 'Quiz generated and saved in Files.' : 'Study plan generated and saved in Files.');
         return;
       }
       setCreateProgress('Writing and checking your document…');
-      const response = await fetch('/api/generate-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction: instruction || 'Create a clear study guide from the supplied source material.', source: combined, sourceName, sourceFileId, sourceUrl, imageDataUrl: sourceImageDataUrl || undefined, profile: { age: user.age ?? null, grade: user.grade || 'Not provided' }, gradeReport: gradeContext }) });
+      const response = await fetch('/api/generate-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction: instruction || 'Create a clear study guide from the supplied source material.', source: combined, sourceName, sourceFileId, sourceUrl, imageDataUrl: sourceImageDataUrl || undefined, profile: generationProfile, gradeReport: gradeContext }) });
       const payload = await response.json().catch(() => null);
       await saveGeneratedDocument(payload, instruction);
-    } catch (generationError) { const failure = generationError as Error & { statusCode?: number; finishReason?: string; validationReason?: string }; const detail = failure.validationReason || failure.message || 'Unknown generation error'; console.error('[Flexus] Study material generation failed', { statusCode: failure.statusCode ?? null, groqFinishReason: failure.finishReason ?? null, validationReason: detail, cause: generationError }); setCreateError('Generation failed. Please try again.'); setCreateErrorDetail(detail.slice(0, 240)); setCreateProgress(''); }
+    } catch (generationError) { const failure = generationError as Error & { statusCode?: number; finishReason?: string; validationReason?: string }; const detail = failure.validationReason || failure.message || 'Unknown generation error'; console.error('[Flexus] Study material generation failed', { statusCode: failure.statusCode ?? null, responseBody: (failure as any).responseBody ?? null, supabaseError: (failure as any).supabaseError ?? null, groqFinishReason: failure.finishReason ?? null, validationReason: failure.validationReason ?? detail, cause: generationError }); setCreateError('Generation failed. Please try again.'); setCreateErrorDetail(detail.slice(0, 240)); setCreateProgress(''); }
     finally { setCreateBusy(false); }
   };
   const saveInteractiveMaterial = async () => {
