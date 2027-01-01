@@ -687,7 +687,7 @@ export default function AiAssistantPage() {
       if (!user?.id) throw new Error('No signed-in user is available for session history.');
       if (!activeSessionId) {
         await createAssistantSession(gradeResult && rubric ? 'grade' : 'create', sessionTitle || sourceName || 'Study session', { creations: nextCreations, result: { activeCreationId: latest?.id || '' } });
-        return;
+        return true;
       }
       const current = sessionPayload();
       const payload = { ...current, result: { ...(current.result as Record<string, unknown>), activeCreationId: latest?.id || '' }, creations: nextCreations };
@@ -921,10 +921,6 @@ export default function AiAssistantPage() {
     const material = sourceText.trim();
     if (!instruction && !material && !sourceImageDataUrl) { setCreateError('Describe what you want to create or attach a source file.'); return; }
     if (!user?.id) { setCreateError('Please sign in before creating study material.'); return; }
-    const generationProfile = {
-      age: Number.isInteger(Number(user.age)) && Number(user.age) > 0 ? Number(user.age) : 13,
-      grade: String(user.grade || '').trim() || 'Middle school',
-    };
     const profileMissing = !(Number.isInteger(Number(user.age)) && Number(user.age) > 0) || !String(user.grade || '').trim();
     const generationProfile = {
       age: Number.isInteger(Number(user.age)) && Number(user.age) > 0 ? Number(user.age) : 13,
