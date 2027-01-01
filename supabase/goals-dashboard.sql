@@ -48,7 +48,6 @@ end $;
 update public.goals set type = 'set' where type = 'material';
 update public.goals set status = 'done' where status is null and completed_at is not null;
 update public.goals set status = 'active' where status is null;
-update public.goals set confirmed_value = 0 where confirmed_value is null;
 update public.goals set value_edited = false where value_edited is null;
 
 alter table public.goals alter column status set default 'active';
@@ -99,7 +98,7 @@ alter table public.study_activity add column if not exists user_id uuid;
 alter table public.study_activity add column if not exists kind text;
 alter table public.study_activity add column if not exists ref_id text;
 alter table public.study_activity add column if not exists count integer default 1;
-alter table public.study_activity add column if not exists day date default current_date;
+alter table public.study_activity add column if not exists day date;
 alter table public.study_activity add column if not exists created_at timestamptz default now();
 
 do $ begin
