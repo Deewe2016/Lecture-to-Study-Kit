@@ -1003,9 +1003,9 @@ export default function AiAssistantPage() {
         const reviewPlan = materialType === 'studyPlan' && Array.isArray(payload.reviewPlan)
           ? payload.reviewPlan.filter((day: any, index: number) => Number(day?.day) === index + 1 && typeof day?.focus === 'string' && day.focus.trim() && Array.isArray(day.tasks) && day.tasks.length >= 2).map((day: any) => ({ ...day, day: Number(day.day), minutes: Number(day.minutes) || 20 }))
           : [];
-        if (materialType === 'flashcards' && cards.length !== payload.flashcards?.length) throw Object.assign(new Error('Generation failed. Please try again.'), { validationReason: 'Flashcard data failed validation.' });
-        if (materialType === 'quiz' && questions.length !== payload.questions?.length) throw Object.assign(new Error('Generation failed. Please try again.'), { validationReason: 'Quiz question data failed validation.' });
-        if (materialType === 'studyPlan' && reviewPlan.length !== payload.reviewPlan?.length) throw Object.assign(new Error('Generation failed. Please try again.'), { validationReason: 'Study plan data failed validation.' });
+        if (materialType === 'flashcards' && cards.length !== payload.flashcards?.length) throw Object.assign(new Error('Generation failed. Please try again.'), { statusCode: response.status, responseBody, validationReason: 'Flashcard data failed validation: one or more cards are missing a non-empty front or back.' });
+        if (materialType === 'quiz' && questions.length !== payload.questions?.length) throw Object.assign(new Error('Generation failed. Please try again.'), { statusCode: response.status, responseBody, validationReason: 'Quiz question data failed validation.' });
+        if (materialType === 'studyPlan' && reviewPlan.length !== payload.reviewPlan?.length) throw Object.assign(new Error('Generation failed. Please try again.'), { statusCode: response.status, responseBody, validationReason: 'Study plan data failed validation.' });
 
         const kit: StoredKit & { generatedType: 'flashcards' | 'quiz' | 'studyPlan' } = {
           id: crypto.randomUUID(), title,
