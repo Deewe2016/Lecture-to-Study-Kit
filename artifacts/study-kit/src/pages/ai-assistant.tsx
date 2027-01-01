@@ -1014,8 +1014,8 @@ export default function AiAssistantPage() {
         }
         const savedContent = materialType === 'flashcards' ? { kitId: kit.id, flashcards: cards } : materialType === 'quiz' ? { kitId: kit.id, questions } : { kitId: kit.id, reviewPlan };
         const creation: AssistantCreation = { id: crypto.randomUUID(), type: materialType === 'studyPlan' ? 'plan' : materialType, title, content: savedContent, created_at: new Date().toISOString() };
-        await saveCreation(creation);
-        if (!historySaveFailed) setNotice(materialType === 'flashcards' ? 'Flashcards generated and saved in Files.' : materialType === 'quiz' ? 'Quiz generated and saved in Files.' : 'Study plan generated and saved in Files.');
+        const sessionSaved = await saveCreation(creation);
+        if (!historySaveFailed && sessionSaved) setNotice(materialType === 'flashcards' ? 'Flashcards generated and saved in Files and Assistant history.' : materialType === 'quiz' ? 'Quiz generated and saved in Files and Assistant history.' : 'Study plan generated and saved in Files and Assistant history.');
         return;
       }
       setCreateProgress('Writing and checking your document…');
@@ -1023,6 +1023,7 @@ export default function AiAssistantPage() {
       const responseBody = await response.text().catch(() => '');
         let payload: any = null;
         try { payload = responseBody ? JSON.parse(responseBody) : null; } catch { payload = null; }
+      if (!response.ok) throw Object.assign(new Error('Generation failed. Please try again.'), { statusCode: response.status, responseBody, validationReason: payload?.validationReason || payload?.error || 'Generation endpoint returned an unsuccessful response.' });
       await saveGeneratedDocument(payload, instruction);
     } catch (generationError) { const failure = generationError as Error & { statusCode?: number; finishReason?: string; validationReason?: string }; const detail = failure.validationReason || failure.message || 'Unknown generation error'; console.error('[Flexus] Study material generation failed', { statusCode: failure.statusCode ?? null, responseBody: (failure as any).responseBody ?? null, supabaseError: (failure as any).supabaseError ?? null, groqFinishReason: failure.finishReason ?? null, validationReason: failure.validationReason ?? detail, cause: generationError }); setCreateError('Generation failed. Please try again.'); setCreateErrorDetail(detail.slice(0, 240)); setCreateProgress(''); }
     finally { setCreateBusy(false); }
