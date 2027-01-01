@@ -37,11 +37,11 @@ const result = (patch = {}, checks = [], activity = []) =>
     reports,
     activity,
   );
-test("File identity wins over a duplicate name and completion time wins over session creation", () => {
-  assert.equal(result().p, 85);
+test("Grades from prior links are informational and do not count toward a score", () => {
+  assert.equal(result().p, 0);
   assert.equal(result().scores.at(-1).score, 0);
-  assert.equal(result({ link: { kind: "grade", match_key: "test" } }).p, 99);
-  assert.equal(result({ link: null }).status, "Choose assignment");
+  assert.equal(result({ link: { kind: "grade", match_key: "test" } }).p, 0);
+  assert.equal(result({ link: null }).status, "Awaiting score");
 });
 test("Manual entry distinguishes zero from a missing result", () => {
   const link = { kind: "manual", match_key: "Quiz" };
@@ -85,4 +85,25 @@ test("Tasks are overdue only after their deadline", () => {
   assert.equal(result(task).status, "Due today");
   assert.equal(result({ ...task, due_date: week[2] }).status, "Overdue");
   assert.equal(result({ ...task, status: "done" }).status, "Done");
+});
+
+test("A review list counts only checked items, including documents and topics", () => {
+  const items = ["file", "document", "topic"].map((kind) => ({
+    kind,
+    id: "1",
+    name: "Notes",
+    reviewed: false,
+  }));
+  const patch = {
+    type: "set",
+    target_value: 3,
+    link: { kind: "review", items },
+  };
+  assert.equal(result(patch).p, 0);
+  items[1].reviewed = true;
+  assert.equal(result(patch).p, 1);
+  items.forEach((x) => (x.reviewed = true));
+  assert.equal(result(patch).status, "All reviewed");
+  items[0].reviewed = false;
+  assert.equal(result(patch).p, 2);
 });

@@ -1,6 +1,14 @@
 export const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 export const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
+export type ReviewItem = {
+  kind: "topic" | "document" | "file";
+  name: string;
+  id: string;
+  detail?: string;
+  reviewed: boolean;
+};
 export type TrackingLink = {
+  items?: ReviewItem[];
   kind?: string;
   weekdays?: number[];
   match_key?: string | null;
@@ -91,23 +99,25 @@ export function track(
       ? Number(g.status === "done")
       : g.type === "habit"
         ? checked.length
-        : g.value_edited
-          ? Number(g.confirmed_value || 0)
-          : g.type === "score"
-            ? Math.max(0, ...scores.map((r) => r.score))
-            : g.link?.item_id
-              ? new Set(
-                  activity
-                    .filter(
-                      (a) =>
-                        a.kind === "flashcards_reviewed" &&
-                        a.ref_id?.startsWith(g.link!.item_id + ":") &&
-                        a.day >= since &&
-                        a.day <= today,
-                    )
-                    .map((a) => a.ref_id),
-                ).size
-              : 0;
+        : g.link?.kind === "review"
+          ? (g.link.items || []).filter((x) => x.reviewed).length
+          : g.value_edited
+            ? Number(g.confirmed_value || 0)
+            : g.type === "score"
+              ? 0
+              : g.link?.item_id
+                ? new Set(
+                    activity
+                      .filter(
+                        (a) =>
+                          a.kind === "flashcards_reviewed" &&
+                          a.ref_id?.startsWith(g.link!.item_id + ":") &&
+                          a.day >= since &&
+                          a.day <= today,
+                      )
+                      .map((a) => a.ref_id),
+                  ).size
+                : 0;
   const result = (status: string, reason: string) => ({
     p,
     status,
@@ -149,24 +159,24 @@ export function track(
         : "Next check-in: " + weekdays[week.indexOf(next)] + ".",
     );
   }
-  if (g.type === "score" && !g.link?.match_key && !g.link?.file_id)
+  if (g.type === "score" && !g.value_edited)
     return result(
-      "Choose assignment",
-      "Edit this goal to identify the assignment.",
+      "Awaiting score",
+      "Enter your grade when you receive it. Only the grade you save counts.",
     );
-  if (g.type === "score" && !scores.length && !g.value_edited)
-    return g.link?.kind === "manual"
-      ? result("Awaiting score", "Enter your score when you receive it.")
+  if (g.link?.kind === "review")
+    return p >= target
+      ? result("All reviewed", "Mark done to finish your list.")
       : result(
-          "Waiting for first grade",
-          "Save a matching grade in the AI Assistant.",
+          p ? "In progress" : "Ready to review",
+          "Tap a circle after reviewing an item. Tap again to undo.",
         );
   if (p >= target)
     return result("Target reached", "Mark done to finish this goal.");
   if (missing)
     return result(
       "Check set",
-      "Choose an available set or track cards manually.",
+      "Switch to manual tracking to enter the number of cards reviewed.",
     );
   if (g.type === "score")
     return result(

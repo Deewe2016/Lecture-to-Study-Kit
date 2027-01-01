@@ -1,4 +1,5 @@
-import { track, weekdays } from "@/lib/goal-tracking";
+import { track, weekdays, type ReviewItem } from "@/lib/goal-tracking";
+import { GoalBar, ReviewList, ReviewPicker } from "@/components/goal-review";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link } from "wouter";
 import { authenticatedFetch, getStoredUser } from "@/lib/auth";
@@ -9,7 +10,8 @@ const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || "";
 type GoalType = "habit" | "score" | "set" | "task";
 type GoalLink = {
   weekdays?: number[];
-  kind: "routine" | "file" | "set" | "grade" | "manual";
+  kind: "review" | "routine" | "file" | "set" | "grade" | "manual";
+  items?: ReviewItem[];
   session_id?: string | null;
   item_id?: string | null;
   file_id?: string | null;
@@ -51,7 +53,7 @@ type Session = {
   result: any;
   created_at: string;
 };
-type FileItem = { id: string; name: string; created_at: string };
+
 type SetOption = {
   id: string;
   title: string;
@@ -79,7 +81,7 @@ const dateLabel = (s: string) =>
     day: "numeric",
     year: "numeric",
   });
-const norm = (s: string) => s.trim().toLocaleLowerCase().replace(/\s+/g, " ");
+
 const readJson = async (r: Response) => {
   const raw = await r.text();
   let body: any = null;
@@ -97,7 +99,6 @@ export default function GoalsPage() {
     [activity, setActivity] = useState<Activity[]>([]),
     [checkins, setCheckins] = useState<Checkin[]>([]),
     [sessions, setSessions] = useState<Session[]>([]),
-    [files, setFiles] = useState<FileItem[]>([]),
     [sets, setSets] = useState<SetOption[]>([]);
   const [loading, setLoading] = useState(true),
     [error, setError] = useState(""),
@@ -109,11 +110,12 @@ export default function GoalsPage() {
     [type, setType] = useState<GoalType>("habit"),
     [target, setTarget] = useState("4"),
     [due, setDue] = useState("");
-  const [linkMode, setLinkMode] = useState<"none" | "file" | "set" | "name">(
-      "none",
-    ),
-    [linkValue, setLinkValue] = useState(""),
-    [assignmentName, setAssignmentName] = useState("");
+  const [items, setItems] = useState<ReviewItem[]>([]);
+  const legacyDeck =
+    type === "set" && !!editing && editing.link?.kind !== "review";
+  const review = type === "set" && !legacyDeck;
+
+  const [gradeEditor, setGradeEditor] = useState("");
   const [manualValues, setManualValues] = useState<Record<string, string>>({});
 
   const [schedule, setSchedule] = useState<number[]>([]);
@@ -157,13 +159,6 @@ export default function GoalsPage() {
             "&order=created_at.desc",
           { headers: { apikey: KEY } },
         ),
-        authenticatedFetch(
-          URL +
-            "/rest/v1/files?select=id,name,created_at&owner_id=eq." +
-            encodeURIComponent(user.id) +
-            "&order=created_at.desc&limit=500",
-          { headers: { apikey: KEY } },
-        ),
       ]);
       const results = await Promise.all(requests.map(readJson));
       const failed = requests.findIndex((x) => !x.ok);
@@ -182,7 +177,7 @@ export default function GoalsPage() {
       setActivity(Array.isArray(results[1].body) ? results[1].body : []);
       setCheckins(Array.isArray(results[2].body) ? results[2].body : []);
       setSessions(Array.isArray(results[3].body) ? results[3].body : []);
-      setFiles(Array.isArray(results[4].body) ? results[4].body : []);
+
       const kitRows: any[] = await loadKits().catch(() => []);
       const kitOptions: SetOption[] = (Array.isArray(kitRows) ? kitRows : [])
         .filter(
@@ -406,9 +401,8 @@ export default function GoalsPage() {
     setType("habit");
     setTarget("4");
     setDue("");
-    setLinkMode("none");
-    setLinkValue("");
-    setAssignmentName("");
+    setItems([]);
+
     setFormOpen(true);
   };
   const chooseType = (v: GoalType) => {
@@ -421,9 +415,7 @@ export default function GoalsPage() {
       v === "habit" ? "4" : v === "score" ? "90" : v === "set" ? "20" : "1",
     );
     setDue("");
-    setLinkMode("none");
-    setLinkValue("");
-    setAssignmentName("");
+    setItems([]);
   };
   const openEdit = (g: Goal) => {
     setSchedule(g.link?.weekdays || []);
@@ -436,62 +428,24 @@ export default function GoalsPage() {
         ?.scrollIntoView({ block: "start" }),
     );
     setStep(2);
-    setTitle(g.title);
+    setTitle(g.type === "score" ? g.link?.match_key || g.title : g.title);
     setType(g.type);
     setTarget(String(g.target_value));
     setDue(g.due_date || "");
-    setLinkMode(
-      g.link?.kind === "set"
-        ? "set"
-        : g.link?.kind === "file"
-          ? "file"
-          : g.link?.kind === "grade"
-            ? "name"
-            : "none",
-    );
-    setLinkValue(g.link?.item_id || g.link?.file_id || "");
-    setAssignmentName(g.link?.match_key || "");
+    setItems(g.link?.items || []);
+
     setFormOpen(true);
   };
 
-  const selectedSet = sets.find((item) => item.id === linkValue);
-  const assignment =
-    linkMode === "file"
-      ? files.find((f) => f.id === linkValue)?.name
-      : assignmentName.trim();
-  const fileLabel = (f: FileItem) =>
-    files.some((other) => other.id !== f.id && other.name === f.name)
-      ? f.name +
-        " · " +
-        new Date(f.created_at).toLocaleString() +
-        " · #" +
-        f.id.slice(-6)
-      : f.name;
+  const selectedSet = editing ? setFor(editing) : undefined;
   const makeLink = (): GoalLink | null => {
     if (type === "habit") return { kind: "routine", weekdays: schedule };
-    if (type === "score" && assignment) {
-      if (linkMode === "file")
-        return { kind: "file", file_id: linkValue, match_key: assignment };
-      return {
-        kind: linkMode === "name" ? "grade" : "manual",
-        match_key: assignment,
-      };
-    }
-    if (type === "set" && linkMode === "set" && selectedSet)
-      return {
-        kind: "set",
-        item_id: selectedSet.id,
-        session_id: selectedSet.sessionId,
-        match_key: selectedSet.matchKey,
-      };
-    if (
-      type === "set" &&
-      editing?.link?.kind === "manual" &&
-      linkMode === "none"
-    )
-      return editing.link;
+    if (type === "score") return { kind: "manual", match_key: title.trim() };
+    if (legacyDeck) return editing?.link ?? null;
+    if (review && items.length) return { kind: "review", items };
     return null;
   };
+
   const repeat =
     schedule.length === 7
       ? "every day"
@@ -504,44 +458,37 @@ export default function GoalsPage() {
           " each week. Only your check-ins for this routine count."
         : "Pick the days you plan to do this routine."
       : type === "score"
-        ? assignment
-          ? "Reach " +
-            target +
-            "% on " +
-            assignment +
-            ". " +
-            (linkMode === "none"
-              ? "Enter your result here when graded."
-              : linkMode === "file"
-                ? "Only new grades from this exact file count."
-                : "Grades saved since goal creation with this name count. The best score wins.")
-          : "Choose or name the assignment to track."
-        : type === "set"
-          ? selectedSet
-            ? "Flip " +
-              target +
-              " different cards in " +
-              selectedSet.title +
-              ". Repeats count once."
-            : "Choose a deck to track."
-          : due
-            ? "Finish by " + dateLabel(due) + " and check off the task."
-            : "Choose a deadline.";
+        ? "Aim for " +
+          (target || "…") +
+          "%. Enter your grade here when you get it back."
+        : review
+          ? items.length
+            ? "Review " +
+              items.length +
+              (items.length === 1 ? " item" : " items") +
+              ". Check each one off after studying."
+            : "Add at least one document, file or topic."
+          : legacyDeck
+            ? "Review " + target + " different flashcards. Repeats count once."
+            : due
+              ? "Finish by " + dateLabel(due) + " and check off the task."
+              : "Choose a deadline.";
   const saveGoal = async (e: FormEvent) => {
     e.preventDefault();
     setError("");
     setErrorDetail("");
     if (!user?.id || !title.trim()) return;
 
-    const n = type === "habit" ? schedule.length : Number(target);
+    const n = review
+      ? items.length
+      : type === "habit"
+        ? schedule.length
+        : Number(target);
     if (!Number.isInteger(n) || n < 1 || (type === "score" && n > 100)) {
       setError("Choose a valid target.");
       return;
     }
-    if (type === "score" && !assignment) {
-      setError("Choose or name an assignment.");
-      return;
-    }
+
     if (type === "task" && !due) {
       setError("Could not save this goal.");
       setErrorDetail("Choose a due date for this task.");
@@ -549,7 +496,7 @@ export default function GoalsPage() {
     }
     const link = makeLink();
     if (type === "set" && !link) {
-      setError("Choose a flashcard set to continue.");
+      setError("Add a review item to continue.");
       return;
     }
     if (type === "set" && link?.kind === "set") {
@@ -562,20 +509,10 @@ export default function GoalsPage() {
         return;
       }
     }
-    const sameLink = Boolean(
-      link?.kind === editing?.link?.kind &&
-      (link?.kind === "set"
-        ? link.item_id === editing?.link?.item_id
-        : link?.kind === "file"
-          ? link.file_id === editing?.link?.file_id
-          : link?.kind === "grade"
-            ? norm(link.match_key || "") ===
-              norm(editing?.link?.match_key || "")
-            : link?.kind === "manual" &&
-              (!editing?.link?.match_key ||
-                norm(link.match_key || "") === norm(editing.link.match_key))),
+    const preserveEdited = Boolean(
+      editing?.value_edited && (type === "score" || legacyDeck),
     );
-    const preserveEdited = Boolean(editing?.value_edited && sameLink);
+
     const body = {
       user_id: user.id,
       title: title.trim(),
@@ -620,6 +557,7 @@ export default function GoalsPage() {
         );
         return;
       }
+      setGradeEditor("");
       setManualValues({});
       setArchived(false);
       setFormOpen(false);
@@ -658,6 +596,7 @@ export default function GoalsPage() {
         },
       );
       if (!r.ok) throw Error("Please try again.");
+      if (patch?.value_edited && g.type === "score") setGradeEditor("");
       if (!patch) setGoals((all) => all.filter((x) => x.id !== g.id));
     } catch {
       replace(g);
@@ -684,7 +623,9 @@ export default function GoalsPage() {
       "Help me make a plan for this goal: " +
         g.title +
         ". Type: " +
-        g.type +
+        (g.link?.kind === "review"
+          ? "Review " + g.link.items?.map((x) => x.name).join(", ")
+          : g.type) +
         ". Target: " +
         g.target_value +
         ". Current progress: " +
@@ -694,19 +635,6 @@ export default function GoalsPage() {
         ".",
     );
 
-  const gradeOptions = useMemo(() => {
-    const map = new Map<string, { id: string; label: string }>();
-    sessions
-      .filter((s) => s.type === "grade")
-      .forEach((s) => {
-        const name = String(
-          s.result?.reportAssignmentName || s.file_name || "",
-        ).trim();
-        if (name)
-          map.set("name:" + norm(name), { id: "name:" + name, label: name });
-      });
-    return Array.from(map.values());
-  }, [sessions]);
   const stepOne = [
     {
       type: "habit" as const,
@@ -717,14 +645,14 @@ export default function GoalsPage() {
     {
       type: "score" as const,
       name: "Score",
-      desc: "Track one assignment automatically or enter your grade.",
+      desc: "Set a target for an assignment or exam. Enter your grade yourself.",
       example: "Example: Get 85% on a math test.",
     },
     {
       type: "set" as const,
-      name: "Flashcard set",
-      desc: "Review a chosen number of cards in one flashcard set.",
-      example: "Example: Review 20 vocabulary cards.",
+      name: "Review list",
+      desc: "Check off documents, uploads or topics as you study.",
+      example: "Example: Review lecture notes and two practice problems.",
     },
     {
       type: "task" as const,
@@ -734,9 +662,12 @@ export default function GoalsPage() {
     },
   ];
 
-  const visible = goals.filter((g) =>
-    archived ? g.status === "archived" : g.status !== "archived",
-  );
+  const visible =
+    formOpen && step === 2 && (type === "score" || type === "set")
+      ? []
+      : goals.filter((g) =>
+          archived ? g.status === "archived" : g.status !== "archived",
+        );
   const input =
     "w-full min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-sm";
   const action = "text-sm font-medium text-primary hover:underline";
@@ -835,7 +766,7 @@ export default function GoalsPage() {
                   )}
                   <h2 className="mt-1 text-lg font-semibold">
                     {editing ? "Edit" : "New"}{" "}
-                    {type === "set" ? "study set" : type} goal
+                    {legacyDeck ? "flashcard" : review ? "review" : type} goal
                   </h2>
                 </div>
                 <button
@@ -851,7 +782,11 @@ export default function GoalsPage() {
                   ? "What will you do?"
                   : type === "task"
                     ? "What needs to get done?"
-                    : "Goal name"}
+                    : type === "score"
+                      ? "Assignment or exam name"
+                      : review
+                        ? "Review list name"
+                        : "Goal name"}
                 <input
                   className={input}
                   required
@@ -861,9 +796,9 @@ export default function GoalsPage() {
                   placeholder={
                     {
                       habit: "Practice Spanish for 15 minutes",
-                      score: "Improve my algebra grade",
+                      score: "Algebra midterm",
                       task: "Submit my lab report",
-                      set: "Review biology vocabulary",
+                      set: "Biology exam prep",
                     }[type]
                   }
                 />
@@ -909,106 +844,14 @@ export default function GoalsPage() {
                   )}
                 </fieldset>
               )}
-              {type === "score" && (
-                <>
-                  <label className="grid gap-2 text-sm">
-                    How to track grades
-                    <select
-                      className={input}
-                      value={linkMode}
-                      onChange={(e) => {
-                        setLinkMode(e.target.value as typeof linkMode);
-                        setAssignmentName("");
-                        setLinkValue("");
-                      }}
-                    >
-                      <option value="none">Enter scores myself</option>
-                      <option value="name">Match a grade report by name</option>
-                      <option value="file" disabled={!files.length}>
-                        Match a saved file
-                      </option>
-                    </select>
-                  </label>
-                  {linkMode === "file" ? (
-                    <label className="grid gap-2 text-sm">
-                      Assignment file
-                      <select
-                        required
-                        className={input}
-                        value={linkValue}
-                        onChange={(e) => setLinkValue(e.target.value)}
-                      >
-                        <option value="">Choose a file</option>
-                        {files.map((f) => (
-                          <option key={f.id} value={f.id}>
-                            {fileLabel(f)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  ) : (
-                    <label className="grid gap-2 text-sm">
-                      Assignment name
-                      <input
-                        required
-                        className={input}
-                        value={assignmentName}
-                        list={linkMode === "name" ? "reports" : undefined}
-                        onChange={(e) => setAssignmentName(e.target.value)}
-                        placeholder="Algebra quiz 3"
-                      />
-                      <datalist id="reports">
-                        {gradeOptions.map((o) => (
-                          <option key={o.id} value={o.label} />
-                        ))}
-                      </datalist>
-                    </label>
-                  )}
-                  {linkMode === "name" && (
-                    <p className="text-sm text-muted-foreground sm:col-span-2">
-                      Use the report assignment name, or the source filename if
-                      the report has no assignment name. Reports sharing this
-                      name count together, regardless of capitalization.
-                    </p>
-                  )}
-                </>
+              {review && user && (
+                <ReviewPicker
+                  userId={user.id}
+                  items={items}
+                  onChange={setItems}
+                />
               )}
-              {type === "set" && (
-                <label className="grid gap-2 text-sm">
-                  Flashcard set
-                  <select
-                    className={input}
-                    required={editing?.link?.kind !== "manual"}
-                    value={linkValue}
-                    onChange={(e) => {
-                      setLinkValue(e.target.value);
-                      setLinkMode(e.target.value ? "set" : "none");
-                      setTarget(
-                        String(
-                          sets.find((s) => s.id === e.target.value)?.total || 1,
-                        ),
-                      );
-                    }}
-                  >
-                    <option value="">
-                      {editing?.link?.kind === "manual"
-                        ? "Keep manual tracking"
-                        : "Choose a set"}
-                    </option>
-                    {sets.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.title} ({s.total} cards)
-                      </option>
-                    ))}
-                  </select>
-                  {!sets.length && (
-                    <Link className={action} href="/assistant?tab=create">
-                      Create flashcards first
-                    </Link>
-                  )}
-                </label>
-              )}
-              {(type === "score" || type === "set") && (
+              {(type === "score" || legacyDeck) && (
                 <label className="grid gap-2 text-sm">
                   {type === "score"
                     ? "Target score (%)"
@@ -1045,7 +888,7 @@ export default function GoalsPage() {
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   Goal preview
                 </p>
-                <p className="mt-1 text-sm">
+                <p className="mt-1 text-sm [overflow-wrap:anywhere]">
                   {title.trim() ? title.trim() + ". " : ""}
                   {preview}
                 </p>
@@ -1055,7 +898,6 @@ export default function GoalsPage() {
                   saving ||
                   !title.trim() ||
                   (type === "habit" && !schedule.length) ||
-                  (type === "score" && !assignment) ||
                   (type === "set" && !makeLink())
                 }
                 className="rounded-lg bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50"
@@ -1098,9 +940,9 @@ export default function GoalsPage() {
               done = g.status === "done";
             const manual = g.link?.kind === "manual";
             const target = g.target_value;
-            const linkedFile = g.link?.file_id
-              ? files.find((f) => f.id === g.link?.file_id)
-              : undefined;
+            const list = g.link?.kind === "review" ? g.link.items : undefined;
+
+            const simplified = g.type === "score" || g.type === "set";
             const value =
               manualValues[g.id] ?? (g.value_edited ? String(p) : "");
             const changeStatus = (status: Goal["status"]) => {
@@ -1119,7 +961,9 @@ export default function GoalsPage() {
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    {stepOne.find((x) => x.type === g.type)?.name}
+                    {g.type === "set" && !list
+                      ? "Flashcard set"
+                      : stepOne.find((x) => x.type === g.type)?.name}
                   </span>
                   {archived ? (
                     <button
@@ -1129,7 +973,13 @@ export default function GoalsPage() {
                       Restore
                     </button>
                   ) : (
-                    <span className="rounded-full bg-secondary px-3 py-1">
+                    <span
+                      className={
+                        simplified
+                          ? "rounded-full bg-blue-500/10 px-3 py-1 text-xs font-medium text-blue-600 dark:text-blue-400"
+                          : "rounded-full bg-secondary px-3 py-1"
+                      }
+                    >
                       {status}
                     </span>
                   )}
@@ -1225,41 +1075,43 @@ export default function GoalsPage() {
                     )}
                     {g.type === "score" && (
                       <>
-                        <p>
-                          {manual
-                            ? "Manual entry"
-                            : g.link?.kind === "file"
-                              ? "File"
-                              : "Assignment"}{" "}
-                          ·{" "}
-                          {linkedFile
-                            ? fileLabel(linkedFile)
-                            : g.link?.match_key || "No assignment selected"}
-                        </p>
-                        <p>
-                          {g.value_edited
-                            ? "Entered score: " + p + "%"
-                            : scores.length
-                              ? "Best: " +
-                                p +
-                                "% · Latest: " +
-                                scores.at(-1)?.score +
-                                "%"
-                              : "No score yet"}{" "}
-                          · Target: {target}%
-                        </p>
-                        {!manual && g.link && (
+                        {g.link?.match_key && g.link.match_key !== g.title && (
+                          <p>{g.link.match_key}</p>
+                        )}
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <strong className="text-base">
+                            Target {target}%
+                          </strong>
+                          <span className="font-semibold text-blue-600 dark:text-blue-400">
+                            {g.value_edited
+                              ? "Your grade " + p + "%"
+                              : "No grade yet"}
+                          </span>
+                        </div>
+                        {!g.value_edited && scores.length > 0 && (
                           <p className="text-xs text-muted-foreground">
-                            Best grade since goal creation for this{" "}
-                            {g.link.kind === "file"
-                              ? "exact file"
-                              : "assignment name"}
-                            .
+                            Previously matched grade:{" "}
+                            {Math.max(...scores.map((s) => s.score))}%. Enter a
+                            grade below to count it.
                           </p>
                         )}
                       </>
                     )}
-                    {g.type === "set" && (
+                    {list && (
+                      <>
+                        <p>
+                          {p} of {list.length} reviewed
+                        </p>
+                        <ReviewList
+                          items={list}
+                          active={active}
+                          onChange={(items) =>
+                            void update(g, { link: { kind: "review", items } })
+                          }
+                        />
+                      </>
+                    )}
+                    {g.type === "set" && !list && (
                       <p>
                         {manual
                           ? "Manual entry"
@@ -1268,21 +1120,25 @@ export default function GoalsPage() {
                       </p>
                     )}
                     {(g.type === "score" || g.type === "set") && (
-                      <progress
-                        aria-label="Target progress"
-                        className="w-full accent-primary"
-                        max={target}
-                        value={Math.min(p, target)}
-                      />
+                      <GoalBar target={target} value={p} />
                     )}
                     {active &&
-                      manual &&
-                      (g.type === "score" || g.type === "set") && (
+                      ((g.type === "score" &&
+                        (!g.value_edited || gradeEditor === g.id)) ||
+                        (manual && g.type === "set")) && (
                         <form
-                          className="flex items-end gap-3"
+                          className="flex flex-wrap items-end gap-3 [&>label]:flex-1 [&>label]:min-w-28 [&_input]:mt-2 [&_input]:h-11"
                           onSubmit={(e) => {
                             e.preventDefault();
                             void update(g, {
+                              ...(g.type === "score"
+                                ? {
+                                    link: {
+                                      kind: "manual" as const,
+                                      match_key: g.link?.match_key || g.title,
+                                    },
+                                  }
+                                : {}),
                               confirmed_value: Number(value),
                               value_edited: true,
                             });
@@ -1290,7 +1146,7 @@ export default function GoalsPage() {
                         >
                           <label>
                             {g.type === "score"
-                              ? "Score received (%)"
+                              ? "Your grade (%)"
                               : "Cards reviewed"}
                             <input
                               required
@@ -1308,7 +1164,19 @@ export default function GoalsPage() {
                               }
                             />
                           </label>
-                          <button className={action}>Save progress</button>
+                          <button
+                            disabled={
+                              !value.trim() ||
+                              (g.value_edited && Number(value) === p)
+                            }
+                            className="shrink-0 rounded-xl bg-blue-600 px-4 py-2.5 font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                          >
+                            {g.type === "score"
+                              ? g.value_edited
+                                ? "Update grade"
+                                : "Save grade"
+                              : "Save progress"}
+                          </button>
                         </form>
                       )}
                     {active && deletedLink(g) && (
@@ -1320,53 +1188,130 @@ export default function GoalsPage() {
                       </button>
                     )}
                     <p className="text-muted-foreground">{reason}</p>
-                    <div className="flex flex-wrap gap-4 border-t pt-3">
-                      {done ? (
-                        <button
-                          className={action}
-                          onClick={() => changeStatus("active")}
-                        >
-                          Reopen
-                        </button>
-                      ) : (
-                        <>
-                          {active &&
-                            g.type !== "habit" &&
-                            g.type !== "task" &&
-                            p >= target && (
+                    {simplified ? (
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t pt-2">
+                        {done ? (
+                          <button
+                            className={action}
+                            onClick={() => changeStatus("active")}
+                          >
+                            Reopen
+                          </button>
+                        ) : (
+                          <>
+                            {active && p >= target && (
                               <button
-                                className={action}
+                                className="rounded-full bg-blue-600 px-4 py-2 text-white hover:bg-blue-700"
                                 onClick={() => changeStatus("done")}
                               >
                                 Mark done
                               </button>
                             )}
-                          <button
-                            className={action}
-                            onClick={() => openEdit(g)}
-                          >
-                            Edit goal
-                          </button>
-                          <Link className={action} href={planHref(g)}>
-                            Make a plan
-                          </Link>
-                          <button
-                            className={action}
-                            onClick={() =>
-                              changeStatus(active ? "paused" : "active")
+                            {active && g.type === "score" && g.value_edited && (
+                              <button
+                                className={action}
+                                onClick={() => {
+                                  setManualValues({
+                                    ...manualValues,
+                                    [g.id]: String(p),
+                                  });
+                                  setGradeEditor(
+                                    gradeEditor === g.id ? "" : g.id,
+                                  );
+                                }}
+                              >
+                                {gradeEditor === g.id ? "Cancel" : "Edit grade"}
+                              </button>
+                            )}
+                            {!(
+                              active &&
+                              g.type === "score" &&
+                              g.value_edited
+                            ) && (
+                              <button
+                                className={action}
+                                onClick={() => openEdit(g)}
+                              >
+                                Edit goal
+                              </button>
+                            )}{" "}
+                          </>
+                        )}
+                        <details className="ml-auto relative">
+                          <summary className="cursor-pointer rounded-full px-2 py-3 text-muted-foreground">
+                            More
+                          </summary>
+                          <div
+                            className="absolute right-0 bottom-full z-10 grid w-40 rounded-2xl border border-border bg-card p-2 shadow-lg [&>*]:rounded-xl [&>*]:px-3 [&>*]:py-2 [&>*]:text-left [&>*:hover]:bg-blue-500/10"
+                            onClick={(e) =>
+                              e.currentTarget
+                                .closest("details")
+                                ?.removeAttribute("open")
                             }
                           >
-                            {active ? "Pause" : "Resume"}
+                            {!done && (
+                              <>
+                                {active &&
+                                  g.type === "score" &&
+                                  g.value_edited && (
+                                    <button onClick={() => openEdit(g)}>
+                                      Edit goal
+                                    </button>
+                                  )}
+                                <Link href={planHref(g)}>Make a plan</Link>
+                                <button
+                                  onClick={() =>
+                                    changeStatus(active ? "paused" : "active")
+                                  }
+                                >
+                                  {active ? "Pause" : "Resume"}
+                                </button>
+                              </>
+                            )}
+                            <button onClick={() => changeStatus("archived")}>
+                              Archive
+                            </button>
+                          </div>
+                        </details>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap gap-4 border-t pt-3">
+                        {done ? (
+                          <button
+                            className={action}
+                            onClick={() => changeStatus("active")}
+                          >
+                            Reopen
                           </button>
-                        </>
-                      )}
-                      <button
-                        className="text-muted-foreground"
-                        onClick={() => changeStatus("archived")}
-                      >
-                        Archive
-                      </button>
-                    </div>
+                        ) : (
+                          <>
+                            <button
+                              className={action}
+                              onClick={() => openEdit(g)}
+                            >
+                              Edit goal
+                            </button>
+                            <Link className={action} href={planHref(g)}>
+                              Make a plan
+                            </Link>
+                            <button
+                              className={action}
+                              onClick={() =>
+                                changeStatus(active ? "paused" : "active")
+                              }
+                            >
+                              {active ? "Pause" : "Resume"}
+                            </button>
+                          </>
+                        )}
+                        <button
+                          className="text-muted-foreground"
+                          onClick={() => changeStatus("archived")}
+                        >
+                          Archive
+                        </button>
+                      </div>
+                    )}
                   </>
                 )}
                 {archived && (
