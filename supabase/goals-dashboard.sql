@@ -30,7 +30,7 @@ alter table public.goals add column if not exists completed_at timestamptz;
 alter table public.goals add column if not exists created_at timestamptz default now();
 
 -- Migrate legacy material links without deleting their source columns.
-do $
+do $$
 begin
   if exists (
     select 1 from information_schema.columns
@@ -43,7 +43,7 @@ begin
       where link is null and source_ref is not null
     $migrate$;
   end if;
-end $;
+end $$;
 
 update public.goals set type = 'set' where type = 'material';
 update public.goals set status = 'done' where status is null and completed_at is not null;
@@ -101,12 +101,12 @@ alter table public.study_activity add column if not exists count integer default
 alter table public.study_activity add column if not exists day date;
 alter table public.study_activity add column if not exists created_at timestamptz default now();
 
-do $ begin
+do $$ begin
   if not exists (select 1 from pg_constraint where conrelid='public.study_activity'::regclass and conname='study_activity_kind_check_v2') then
     alter table public.study_activity add constraint study_activity_kind_check_v2
       check (kind in ('graded','created','flashcards_reviewed')) not valid;
   end if;
-end $;
+end $$;
 
 create index if not exists goals_user_created_idx on public.goals (user_id, created_at desc);
 create index if not exists goals_user_due_idx on public.goals (user_id, due_date);
