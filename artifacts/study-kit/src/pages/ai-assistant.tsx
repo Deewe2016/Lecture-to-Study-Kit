@@ -921,7 +921,6 @@ export default function AiAssistantPage() {
     const material = sourceText.trim();
     if (!instruction && !material && !sourceImageDataUrl) { setCreateError('Describe what you want to create or attach a source file.'); return; }
     if (!user?.id) { setCreateError('Please sign in before creating study material.'); return; }
-    const profileMissing = !(Number.isInteger(Number(user.age)) && Number(user.age) > 0) || !String(user.grade || '').trim();
     const generationProfile = {
       age: Number.isInteger(Number(user.age)) && Number(user.age) > 0 ? Number(user.age) : 13,
       grade: String(user.grade || '').trim() || 'Middle school',
