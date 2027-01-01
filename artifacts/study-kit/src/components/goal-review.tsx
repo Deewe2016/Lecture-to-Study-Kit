@@ -6,36 +6,20 @@ import {
   Check,
   X,
   ArrowUpRight,
-  BookOpen,
 } from "lucide-react";
 import { authenticatedFetch } from "@/lib/auth";
-import type { ReviewItem } from "@/lib/goal-tracking";
+import { blankTask, type ReviewItem } from "@/lib/goal-tracking";
 
-const label = { document: "Document", file: "File", topic: "Topic" };
-const keyOf = (x: ReviewItem) => x.kind + ":" + x.id;
+const keyOf = (item: { kind: string; id: string }) => item.kind + ":" + item.id;
+type Attachment = NonNullable<ReviewItem["attachment"]>;
 const field =
   "min-w-0 w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm focus-visible:outline-blue-500";
 const blue = "text-blue-600 dark:text-blue-400";
-const norm = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase();
-function ItemName({ item }: { item: ReviewItem }) {
-  const Icon = { file: Paperclip, document: FileText, topic: BookOpen }[
-    item.kind
-  ];
-  return (
-    <span className="flex min-w-0 flex-1 items-center gap-3 text-left">
-      <Icon size={17} className={"shrink-0 " + blue} />
-      <span className="min-w-0">
-        <span className="block font-medium [overflow-wrap:anywhere]">
-          {item.name}
-        </span>
-        <span className="block text-xs text-muted-foreground">
-          {label[item.kind]}
-          {item.detail ? " · " + item.detail : ""}
-        </span>
-      </span>
-    </span>
-  );
-}
+const describe = (x: Attachment) =>
+  (x.kind === "document" ? "Document" : "File") +
+  " · " +
+  x.name +
+  (x.detail ? " · " + x.detail : "");
 export function ReviewPicker({
   userId,
   items,
@@ -45,8 +29,7 @@ export function ReviewPicker({
   items: ReviewItem[];
   onChange: (items: ReviewItem[]) => void;
 }) {
-  const [query, setQuery] = useState("");
-  const [library, setLibrary] = useState<ReviewItem[]>([]);
+  const [library, setLibrary] = useState<Attachment[]>([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [reload, setReload] = useState(0);
@@ -103,128 +86,107 @@ export function ReviewPicker({
       ignore = true;
     };
   }, [userId, reload]);
-  const picked = new Set(items.map(keyOf));
-  const matches = library.filter(
-    (x) => !picked.has(keyOf(x)) && norm(x.name).includes(norm(query)),
-  );
-  const add = (item: ReviewItem) => {
-    onChange([...items, item]);
-    setQuery("");
-  };
-  const canAdd =
-    !!query.trim() && !items.some((x) => norm(x.name) === norm(query));
-  const addTopic = () => {
-    if (canAdd)
-      add({
-        kind: "topic",
-        name: query.trim(),
-        id: crypto.randomUUID(),
-        reviewed: false,
-      });
-  };
+  function change(index: number, patch: Partial<ReviewItem>) {
+    onChange(items.map((x, i) => (i === index ? { ...x, ...patch } : x)));
+  }
   return (
-    <section className="sm:col-span-2 min-w-0 space-y-3 text-sm">
-      <h3 className="font-semibold">What do you want to review?</h3>
-      <p className="text-muted-foreground">
-        Choose your notes or uploads below, or type a topic like “Cell
-        division”.
-      </p>
-      {items.length > 0 && (
-        <div className="space-y-1 rounded-2xl bg-blue-500/10 p-3">
-          <p className={"text-xs font-semibold " + blue}>
-            {items.length} selected
-          </p>
-          {items.map((x) => (
-            <div key={keyOf(x)} className="flex items-center gap-2 py-1">
-              <ItemName item={x} />
-              {x.reviewed && <span className={blue}>Reviewed</span>}
-              <button
-                type="button"
-                aria-label={"Remove " + x.name}
-                className="rounded-full p-2 hover:bg-blue-500/10"
-                onClick={() =>
-                  onChange(items.filter((i) => keyOf(i) !== keyOf(x)))
+    <fieldset className="min-w-0 space-y-3 sm:col-span-2 text-sm">
+      <legend className="font-semibold">Tasks</legend>
+      {items.map((item, i) => {
+        const selected = item.attachment;
+        const unavailable =
+          selected && !library.some((x) => keyOf(x) === keyOf(selected));
+        return (
+          <div
+            key={item.id}
+            className="space-y-3 rounded-2xl border border-border bg-background/50 p-4"
+          >
+            <div className="flex items-center justify-between">
+              <label htmlFor={"task-" + i} className="font-medium">
+                Task {i + 1}
+                {item.reviewed ? " · Completed" : ""}
+              </label>
+              {items.length > 1 && (
+                <button
+                  type="button"
+                  className="rounded-full p-2 hover:bg-blue-500/10"
+                  aria-label={"Remove task " + (i + 1)}
+                  onClick={() => onChange(items.filter((_, j) => j !== i))}
+                >
+                  <X size={16} />
+                </button>
+              )}
+            </div>
+            <input
+              id={"task-" + i}
+              required
+              maxLength={300}
+              className={field}
+              placeholder={i ? "Solve practice problems" : "Read chapter 3"}
+              value={item.name}
+              onChange={(e) => change(i, { name: e.target.value })}
+            />
+            <label className="grid min-w-0 gap-1.5">
+              <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Paperclip size={14} />
+                Attachment (optional)
+              </span>
+              <select
+                aria-label={"Attachment for task " + (i + 1)}
+                className={field + " truncate"}
+                value={selected ? keyOf(selected) : ""}
+                onChange={(e) =>
+                  change(i, {
+                    attachment: library.find(
+                      (x) => keyOf(x) === e.target.value,
+                    ),
+                  })
                 }
               >
-                <X size={16} />
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-      <input
-        type="search"
-        className={field}
-        aria-label="Search materials or add a topic"
-        placeholder="Search materials or type a topic"
-        maxLength={160}
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            if (!matches.length) addTopic();
-          }
-        }}
-      />
-      {query.trim() && (
-        <button
-          type="button"
-          disabled={!canAdd}
-          className={
-            "flex items-center gap-1.5 text-left font-medium [overflow-wrap:anywhere] " +
-            blue
-          }
-          onClick={addTopic}
-        >
-          <Plus className="shrink-0" size={16} />
-          {canAdd
-            ? "Add “" + query.trim() + "” as a topic"
-            : "Already on your list"}
-        </button>
-      )}
+                <option value="">No attachment</option>
+                {unavailable && (
+                  <option value={keyOf(selected)}>{describe(selected)}</option>
+                )}
+                {library.map((x) => (
+                  <option key={keyOf(x)} value={keyOf(x)}>
+                    {describe(x)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        );
+      })}
       {loading ? (
-        <p>Loading materials…</p>
-      ) : (
-        <>
-          {failed && (
-            <p role="alert">
-              Some materials couldn’t load.{" "}
-              <button
-                type="button"
-                className={blue}
-                onClick={() => setReload(reload + 1)}
-              >
-                Retry
-              </button>
-            </p>
-          )}
-          {matches.length ? (
-            <div className="max-h-56 divide-y divide-border overflow-y-auto rounded-2xl border border-border">
-              {matches.map((x) => (
-                <button
-                  key={keyOf(x)}
-                  type="button"
-                  className="flex w-full items-center gap-3 px-3 py-2.5 hover:bg-blue-500/10"
-                  onClick={() => add(x)}
-                >
-                  <ItemName item={x} />
-                  <Plus className={blue} size={18} />
-                </button>
-              ))}
-            </div>
-          ) : !failed && !query.trim() && !items.length ? (
-            <p>
-              No saved materials yet. Add a topic above or{" "}
-              <a href="/files" target="_blank" rel="noopener" className={blue}>
-                open Files
-              </a>{" "}
-              to create a document or upload a file.
-            </p>
-          ) : null}
-        </>
-      )}
-    </section>
+        <p>Loading attachments…</p>
+      ) : failed ? (
+        <p>
+          Some attachments couldn’t load.{" "}
+          <button
+            className={blue}
+            type="button"
+            onClick={() => setReload(reload + 1)}
+          >
+            Retry
+          </button>
+        </p>
+      ) : !library.length ? (
+        <p className="text-muted-foreground">
+          You can add files and documents in Files, or leave attachments empty.
+        </p>
+      ) : null}
+      <button
+        className={
+          "flex items-center gap-2 rounded-full bg-blue-500/10 px-4 py-2 font-medium " +
+          blue
+        }
+        type="button"
+        onClick={() => onChange([...items, blankTask()])}
+      >
+        <Plus size={16} />
+        Add task
+      </button>
+    </fieldset>
   );
 }
 export function ReviewList({
@@ -239,12 +201,12 @@ export function ReviewList({
   return (
     <div className="divide-y divide-border rounded-2xl border border-border px-3">
       {items.map((x) => (
-        <div key={keyOf(x)} className="flex items-center gap-2 py-3">
+        <div key={x.id} className="flex items-center gap-2 py-3">
           <button
             type="button"
             role="checkbox"
             aria-checked={x.reviewed}
-            aria-label={"Reviewed " + x.name}
+            aria-label={"Complete " + x.name}
             disabled={!active}
             className="grid size-11 -ml-2 shrink-0 place-items-center rounded-full hover:bg-blue-500/10"
             onClick={() =>
@@ -266,10 +228,30 @@ export function ReviewList({
               {x.reviewed && <Check size={15} />}
             </span>
           </button>
-          <ItemName item={x} />
-          {x.kind !== "topic" && (
+          <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+            <span
+              className={
+                x.reviewed
+                  ? "line-through text-muted-foreground"
+                  : "font-medium"
+              }
+            >
+              {x.name}
+            </span>
+            {x.attachment && (
+              <div className="mt-1 flex gap-1 items-center text-xs text-muted-foreground">
+                {x.attachment.kind === "document" ? (
+                  <FileText size={14} />
+                ) : (
+                  <Paperclip size={14} />
+                )}
+                {x.attachment.name}
+              </div>
+            )}
+          </div>
+          {x.attachment && (
             <a
-              aria-label={"Open " + x.name}
+              aria-label={"Open " + x.attachment.name}
               className={
                 "inline-flex items-center gap-1 rounded-full bg-blue-500/10 px-3 py-2 text-xs font-medium " +
                 blue
@@ -277,8 +259,9 @@ export function ReviewList({
               target="_blank"
               rel="noopener"
               href={
-                (x.kind === "file" ? "/files?fileId=" : "/document/") +
-                encodeURIComponent(x.id)
+                (x.attachment.kind === "file"
+                  ? "/files?fileId="
+                  : "/document/") + encodeURIComponent(x.attachment.id)
               }
             >
               Open

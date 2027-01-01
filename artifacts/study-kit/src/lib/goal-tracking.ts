@@ -5,8 +5,29 @@ export type ReviewItem = {
   name: string;
   id: string;
   detail?: string;
+  attachment?: {
+    kind: "document" | "file";
+    id: string;
+    name: string;
+    detail?: string;
+  };
   reviewed: boolean;
 };
+// Older review lists stored the resource directly on the checklist row.
+export function taskItem(item: ReviewItem): ReviewItem {
+  if (item.kind === "topic") return item;
+  const { kind, id, name, detail } = item;
+  return {
+    kind: "topic",
+    id: kind + ":" + id,
+    name: "Review " + name,
+    reviewed: item.reviewed,
+    attachment: { kind, id, name, detail },
+  };
+}
+export function blankTask(name = ""): ReviewItem {
+  return { kind: "topic", id: crypto.randomUUID(), name, reviewed: false };
+}
 export type TrackingLink = {
   items?: ReviewItem[];
   kind?: string;
@@ -164,13 +185,19 @@ export function track(
       "Awaiting score",
       "Enter your grade when you receive it. Only the grade you save counts.",
     );
-  if (g.link?.kind === "review")
-    return p >= target
-      ? result("All reviewed", "Mark done to finish your list.")
-      : result(
-          p ? "In progress" : "Ready to review",
-          "Tap a circle after reviewing an item. Tap again to undo.",
-        );
+  if (g.link?.kind === "review") {
+    if (p >= target)
+      return result("All tasks complete", "Mark done to finish this list.");
+    if (g.due_date && g.due_date < today)
+      return result(
+        "Overdue",
+        "Finish the remaining tasks or change the due date.",
+      );
+    return result(
+      g.due_date === today ? "Due today" : p ? "In progress" : "To do",
+      "Check each task off as you finish it.",
+    );
+  }
   if (p >= target)
     return result("Target reached", "Mark done to finish this goal.");
   if (missing)

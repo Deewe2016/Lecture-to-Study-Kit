@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { track } from "../src/lib/goal-tracking.ts";
+import { track, taskItem, blankTask } from "../src/lib/goal-tracking.ts";
 
 const week = Array.from({ length: 7 }, (_, i) => "2026-06-0" + (i + 1));
 const goal = {
@@ -87,7 +87,7 @@ test("Tasks are overdue only after their deadline", () => {
   assert.equal(result({ ...task, status: "done" }).status, "Done");
 });
 
-test("A review list counts only checked items, including documents and topics", () => {
+test("A task list counts completed items regardless of attachment", () => {
   const items = ["file", "document", "topic"].map((kind) => ({
     kind,
     id: "1",
@@ -103,7 +103,35 @@ test("A review list counts only checked items, including documents and topics", 
   items[1].reviewed = true;
   assert.equal(result(patch).p, 1);
   items.forEach((x) => (x.reviewed = true));
-  assert.equal(result(patch).status, "All reviewed");
+  assert.equal(result(patch).status, "All tasks complete");
   items[0].reviewed = false;
   assert.equal(result(patch).p, 2);
+});
+test("Existing reviews retain their links and completion when converted to tasks", () => {
+  const old = { kind: "document", id: "doc", name: "Physics", reviewed: true };
+  const task = taskItem(old);
+  assert.equal(task.name, "Review Physics");
+  assert.equal(task.attachment.id, "doc");
+  assert.equal(task.reviewed, true);
+  assert.deepEqual(taskItem(task), task);
+});
+test("Tasks sharing a document have separate checkmarks and a list deadline", () => {
+  const attachment = { kind: "document", name: "Notes", id: "x" };
+  const items = ["Read", "Summarize"].map((name) => ({
+    ...blankTask(name),
+    attachment,
+  }));
+  assert.notEqual(items[0].id, items[1].id);
+  items[0].reviewed = true;
+  const patch = {
+    type: "set",
+    target_value: 2,
+    link: { kind: "review", items },
+    due_date: week[2],
+  };
+  assert.equal(result(patch).p, 1);
+  assert.equal(result(patch).status, "Overdue");
+  assert.equal(result({ ...patch, due_date: week[3] }).status, "Due today");
+  items[1].reviewed = true;
+  assert.equal(result(patch).status, "All tasks complete");
 });

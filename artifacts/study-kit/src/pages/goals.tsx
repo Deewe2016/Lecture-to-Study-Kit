@@ -1,4 +1,10 @@
-import { track, weekdays, type ReviewItem } from "@/lib/goal-tracking";
+import {
+  track,
+  weekdays,
+  taskItem,
+  blankTask,
+  type ReviewItem,
+} from "@/lib/goal-tracking";
 import { GoalBar, ReviewList, ReviewPicker } from "@/components/goal-review";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link } from "wouter";
@@ -112,7 +118,9 @@ export default function GoalsPage() {
     [due, setDue] = useState("");
   const [items, setItems] = useState<ReviewItem[]>([]);
   const legacyDeck =
-    type === "set" && !!editing && editing.link?.kind !== "review";
+    type === "set" &&
+    editing?.type === "set" &&
+    editing.link?.kind !== "review";
   const review = type === "set" && !legacyDeck;
 
   const [gradeEditor, setGradeEditor] = useState("");
@@ -415,7 +423,7 @@ export default function GoalsPage() {
       v === "habit" ? "4" : v === "score" ? "90" : v === "set" ? "20" : "1",
     );
     setDue("");
-    setItems([]);
+    setItems(v === "set" ? [blankTask()] : []);
   };
   const openEdit = (g: Goal) => {
     setSchedule(g.link?.weekdays || []);
@@ -429,10 +437,14 @@ export default function GoalsPage() {
     );
     setStep(2);
     setTitle(g.type === "score" ? g.link?.match_key || g.title : g.title);
-    setType(g.type);
+    setType(g.type === "task" ? "set" : g.type);
     setTarget(String(g.target_value));
     setDue(g.due_date || "");
-    setItems(g.link?.items || []);
+    setItems(
+      g.type === "task"
+        ? [blankTask(g.title)]
+        : (g.link?.items || []).map(taskItem),
+    );
 
     setFormOpen(true);
   };
@@ -442,7 +454,11 @@ export default function GoalsPage() {
     if (type === "habit") return { kind: "routine", weekdays: schedule };
     if (type === "score") return { kind: "manual", match_key: title.trim() };
     if (legacyDeck) return editing?.link ?? null;
-    if (review && items.length) return { kind: "review", items };
+    if (review && items.length && items.every((x) => x.name.trim()))
+      return {
+        kind: "review",
+        items: items.map((x) => ({ ...x, name: x.name.trim() })),
+      };
     return null;
   };
 
@@ -462,17 +478,11 @@ export default function GoalsPage() {
           (target || "…") +
           "%. Enter your grade here when you get it back."
         : review
-          ? items.length
-            ? "Review " +
-              items.length +
-              (items.length === 1 ? " item" : " items") +
-              ". Check each one off after studying."
-            : "Add at least one document, file or topic."
-          : legacyDeck
-            ? "Review " + target + " different flashcards. Repeats count once."
-            : due
-              ? "Finish by " + dateLabel(due) + " and check off the task."
-              : "Choose a deadline.";
+          ? items.length +
+            (items.length === 1 ? " task" : " tasks") +
+            (due ? " due " + dateLabel(due) : "") +
+            ". Check each one off as you finish."
+          : "Review " + target + " different flashcards. Repeats count once.";
   const saveGoal = async (e: FormEvent) => {
     e.preventDefault();
     setError("");
@@ -489,14 +499,9 @@ export default function GoalsPage() {
       return;
     }
 
-    if (type === "task" && !due) {
-      setError("Could not save this goal.");
-      setErrorDetail("Choose a due date for this task.");
-      return;
-    }
     const link = makeLink();
     if (type === "set" && !link) {
-      setError("Add a review item to continue.");
+      setError("Name each task to continue.");
       return;
     }
     if (type === "set" && link?.kind === "set") {
@@ -518,7 +523,7 @@ export default function GoalsPage() {
       title: title.trim(),
       type,
       target_value: n,
-      due_date: type === "task" ? due : null,
+      due_date: review && due ? due : null,
       status: editing?.status || "active",
       link,
       confirmed_value: preserveEdited ? (editing?.confirmed_value ?? 0) : 0,
@@ -624,7 +629,7 @@ export default function GoalsPage() {
         g.title +
         ". Type: " +
         (g.link?.kind === "review"
-          ? "Review " + g.link.items?.map((x) => x.name).join(", ")
+          ? "Tasks: " + g.link.items?.map((x) => taskItem(x).name).join(", ")
           : g.type) +
         ". Target: " +
         g.target_value +
@@ -650,15 +655,9 @@ export default function GoalsPage() {
     },
     {
       type: "set" as const,
-      name: "Review list",
-      desc: "Check off documents, uploads or topics as you study.",
-      example: "Example: Review lecture notes and two practice problems.",
-    },
-    {
-      type: "task" as const,
-      name: "Task",
-      desc: "Finish one thing by a date you choose.",
-      example: "Example: Finish my science notes by Friday.",
+      name: "Tasks",
+      desc: "Make a checklist. Each task can have a file or document.",
+      example: "Example: Read chapter 3 and finish the worksheet.",
     },
   ];
 
@@ -731,7 +730,7 @@ export default function GoalsPage() {
                   Cancel
                 </button>
               </div>
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-3 md:grid-cols-3">
                 {stepOne.map((item) => (
                   <button
                     key={item.type}
@@ -766,7 +765,9 @@ export default function GoalsPage() {
                   )}
                   <h2 className="mt-1 text-lg font-semibold">
                     {editing ? "Edit" : "New"}{" "}
-                    {legacyDeck ? "flashcard" : review ? "review" : type} goal
+                    {review
+                      ? "task list"
+                      : (legacyDeck ? "flashcard" : type) + " goal"}
                   </h2>
                 </div>
                 <button
@@ -785,7 +786,7 @@ export default function GoalsPage() {
                     : type === "score"
                       ? "Assignment or exam name"
                       : review
-                        ? "Review list name"
+                        ? "Task list name"
                         : "Goal name"}
                 <input
                   className={input}
@@ -867,20 +868,22 @@ export default function GoalsPage() {
                   />
                 </label>
               )}
-              {type === "task" && (
+              {review && (
                 <label className="grid gap-1.5 text-sm">
-                  <span className="font-medium">Due date</span>
+                  <span className="font-medium">List due date (optional)</span>
                   <input
-                    required
                     type="date"
-                    min={today}
+                    min={
+                      editing?.due_date && editing.due_date < today
+                        ? editing.due_date
+                        : today
+                    }
                     value={due}
                     onChange={(e) => setDue(e.target.value)}
                     className="rounded-lg border border-border bg-background px-3 py-2"
                   />
                   <span className="text-xs text-muted-foreground">
-                    Choose the day you want to finish this task. You can check
-                    it off when it is done.
+                    This date applies to the entire checklist.
                   </span>
                 </label>
               )}
@@ -940,7 +943,10 @@ export default function GoalsPage() {
               done = g.status === "done";
             const manual = g.link?.kind === "manual";
             const target = g.target_value;
-            const list = g.link?.kind === "review" ? g.link.items : undefined;
+            const list =
+              g.link?.kind === "review"
+                ? g.link.items?.map(taskItem)
+                : undefined;
 
             const simplified = g.type === "score" || g.type === "set";
             const value =
@@ -963,7 +969,9 @@ export default function GoalsPage() {
                   <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     {g.type === "set" && !list
                       ? "Flashcard set"
-                      : stepOne.find((x) => x.type === g.type)?.name}
+                      : g.type === "task"
+                        ? "Tasks"
+                        : stepOne.find((x) => x.type === g.type)?.name}
                   </span>
                   {archived ? (
                     <button
@@ -1100,7 +1108,8 @@ export default function GoalsPage() {
                     {list && (
                       <>
                         <p>
-                          {p} of {list.length} reviewed
+                          {p} of {list.length} complete
+                          {g.due_date ? " · Due " + dateLabel(g.due_date) : ""}
                         </p>
                         <ReviewList
                           items={list}
