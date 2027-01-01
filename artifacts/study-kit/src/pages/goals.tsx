@@ -50,9 +50,9 @@ export default function GoalsPage(){
    const creationOptions:SetOption[]=[];
    for(const s of (Array.isArray(results[2].body)?results[2].body:[]) as Session[]){
     const creations=Array.isArray(s.result?.creations)?s.result.creations:[];
-    for(const c of creations){const data=c?.data||c?.content||c;const cards=Array.isArray(data?.flashcards)?data.flashcards:Array.isArray(c?.flashcards)?c.flashcards:[];if(cards.length)creationOptions.push({id:String(c.id||c.creationId||s.id),title:String(c.title||s.title||'Flashcard set'),total:cards.length,kind:'creation',sessionId:s.id,matchKey:String(c.id||c.creationId||s.id)});}
+    for(const c of creations){const data=c?.data||c?.content||c;const cards=Array.isArray(data?.flashcards)?data.flashcards:Array.isArray(c?.flashcards)?c.flashcards:[];if(cards.length){const kitId=String(data?.kitId||c.id||c.creationId||s.id);creationOptions.push({id:kitId,title:String(c.title||s.title||'Flashcard set'),total:cards.length,kind:'creation',sessionId:s.id,matchKey:kitId});}}
    }
-   const all=[...kitOptions,...creationOptions];setSets(all.filter((x,i)=>all.findIndex(y=>y.kind===x.kind&&y.id===x.id)===i));
+   const all=[...kitOptions,...creationOptions];setSets(all.filter((x,i)=>all.findIndex(y=>y.id===x.id)===i));
   }catch(e){const f=e as any;console.error('[Flexus] Goals load failed',{status:f.status??null,responseBody:f.body??null,supabaseError:f.supabaseError??null,validationReason:f.message||'Unable to load Goals.'});setError('Could not load Goals.');setErrorDetail(String(f.message||'Check the Supabase table and policies.').slice(0,200));}
   finally{setLoading(false);}
  };
