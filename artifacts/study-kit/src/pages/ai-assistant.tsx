@@ -469,7 +469,13 @@ export default function AiAssistantPage() {
         sessionUrl + '?id=eq.' + encodeURIComponent(activeSessionId) + '&user_id=eq.' + encodeURIComponent(user.id),
         { method: 'PATCH', headers: sessionHeaders(), body: JSON.stringify(mergedPayload) },
       );
-      if (!response.ok) { setSessionSaveStatus('error'); throw new Error('Could not update this Assistant session.'); }
+      if (!response.ok) {
+        const responseBody = await response.text().catch(() => '');
+        let supabaseError: any = null;
+        try { supabaseError = responseBody ? JSON.parse(responseBody) : null; } catch { supabaseError = { message: responseBody }; }
+        setSessionSaveStatus('error');
+        throw Object.assign(new Error('Could not update this Assistant session.'), { statusCode: response.status, responseBody, supabaseError });
+      }
       const updated = { ...mergedPayload, id: activeSessionId, created_at: sessions.find(item => item.id === activeSessionId)?.created_at || new Date().toISOString(), updated_at: new Date().toISOString() } as AssistantSession;
       setSessionTitle(title);
       setSessions(previous => previous.map(item => item.id === activeSessionId ? updated : item).sort((a, b) => b.updated_at.localeCompare(a.updated_at)));
@@ -479,8 +485,15 @@ export default function AiAssistantPage() {
     }
 
     const response = await authenticatedFetch(sessionUrl + '?select=*', { method: 'POST', headers: { ...sessionHeaders(), Prefer: 'return=representation' }, body: JSON.stringify(mergedPayload) });
-    const rows = await response.json().catch(() => []);
-    if (!response.ok || !rows?.[0]?.id) { setSessionSaveStatus('error'); throw new Error('Could not save this Assistant session.'); }
+    const responseBody = await response.text().catch(() => '');
+    let rows: any[] = [];
+    let supabaseError: any = null;
+    try { rows = responseBody ? JSON.parse(responseBody) : []; } catch { supabaseError = { message: responseBody }; }
+    if (!response.ok || !rows?.[0]?.id) {
+      if (!supabaseError && responseBody) supabaseError = rows?.message ? rows : { message: responseBody };
+      setSessionSaveStatus('error');
+      throw Object.assign(new Error('Could not save this Assistant session.'), { statusCode: response.status, responseBody, supabaseError });
+    }
     const created = rows[0] as AssistantSession;
     setActiveSessionId(created.id); setSessionTitle(created.title);
     setSessions(previous => [created, ...previous.filter(item => item.id !== created.id)]);
@@ -700,7 +713,8 @@ export default function AiAssistantPage() {
       setSessions(previous => previous.map(item => item.id === activeSessionId ? { ...item, ...payload, updated_at: updatedAt } : item).sort((a, b) => b.updated_at.localeCompare(a.updated_at)));
       setSessionSaveStatus('saved');
     } catch (historyError) {
-      console.error('[Flexus] Could not save generated material to Assistant history', historyError);
+      const failure = historyError as Error & { statusCode?: number; responseBody?: string; supabaseError?: unknown };
+      console.error('[Flexus] Could not save generated material to Assistant history', { statusCode: failure.statusCode ?? null, responseBody: failure.responseBody ?? null, supabaseError: failure.supabaseError ?? null, validationReason: failure.message || 'Assistant history persistence failed.', cause: historyError });
       setSessionSaveStatus('error');
       setNotice('Could not save to history. Your generated material is still available here.');
       return false;
@@ -1009,7 +1023,8 @@ export default function AiAssistantPage() {
           await saveKit(kit);
         } catch (historyError) {
           historySaveFailed = true;
-          console.error('[Flexus] Could not save generated material to Files/history', historyError);
+          const failure = historyError as any;
+          console.error('[Flexus] Could not save generated material to Files/history', { statusCode: failure?.status ?? failure?.statusCode ?? null, responseBody: failure?.responseBody ?? null, supabaseError: failure?.code || failure?.message ? { code: failure.code, message: failure.message, details: failure.details, hint: failure.hint } : null, validationReason: failure?.message || 'Files persistence failed.', cause: historyError });
           setNotice('Could not save to history. Your generated material is still available here.');
         }
         const savedContent = materialType === 'flashcards' ? { kitId: kit.id, flashcards: cards } : materialType === 'quiz' ? { kitId: kit.id, questions } : { kitId: kit.id, reviewPlan };
