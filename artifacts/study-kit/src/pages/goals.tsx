@@ -124,9 +124,66 @@ export default function GoalsPage(){
    return <article key={g.id} className="rounded-xl border border-border bg-card p-5">
     <div className="flex items-start justify-between gap-3"><div className="min-w-0"><h2 className="font-semibold">{g.title}</h2><p className="mt-1 text-xs text-muted-foreground">{g.type==='set'?'Study set':g.type[0].toUpperCase()+g.type.slice(1)}{g.due_date?' · Due '+dateLabel(g.due_date):''}</p></div><div className="relative"><button aria-label="Goal menu" onClick={()=>setMenuId(menuId===g.id?'':g.id)} className="rounded-md border border-border px-2 py-1 text-sm">More</button>{menuId===g.id&&<div className="absolute right-0 z-10 mt-1 w-36 rounded-lg border border-border bg-popover p-1 shadow-lg">{g.type==='habit'?<><button onClick={()=>{void update(g,{status:g.status==='paused'?'active':'paused'});setMenuId('');}} className="block w-full rounded px-3 py-2 text-left text-sm hover:bg-accent">{g.status==='paused'?'Resume':'Pause'}</button><button onClick={()=>void update(g,{status:'archived'})} className="block w-full rounded px-3 py-2 text-left text-sm hover:bg-accent">Archive</button></>:<><button onClick={()=>openEdit(g)} className="block w-full rounded px-3 py-2 text-left text-sm hover:bg-accent">Edit</button><button onClick={()=>void update(g,{status:g.status==='paused'?'active':'paused'})} className="block w-full rounded px-3 py-2 text-left text-sm hover:bg-accent">{g.status==='paused'?'Resume':'Pause'}</button><button onClick={()=>void update(g,{status:'archived'})} className="block w-full rounded px-3 py-2 text-left text-sm hover:bg-accent">Archive</button></>}<button onClick={()=>void remove(g)} className="block w-full rounded px-3 py-2 text-left text-sm text-destructive hover:bg-accent">Delete</button></div>}</div></div>
     <div className="mt-4 flex items-center justify-between gap-3"><span className="text-xs text-muted-foreground">{tag}</span><span className="text-xs font-medium">{g.type==='habit'?habitStatus:statusFor(g)}</span></div>
-    {g.type==='habit'&&<><div className="mt-3 grid grid-cols-7 gap-1.5">{weekDays.map((d,i)=>{const automatic=activityDaySet.has(d),manual=checkins.some(c=>c.goal_id===g.id&&c.day===d),disabled=d>today;const weekday=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'][i];return (<div key={d} className="text-center"><button type="button" disabled={disabled||automatic} aria-label={automatic?'Counted from your activity':(manual?'Uncheck '+weekday+' studied':'Mark '+weekday+' as studied')} title={automatic?'Counted from your activity':undefined} onClick={()=>void toggleCheckin(g,d)} className={'relative mx-auto flex h-7 w-7 items-center justify-center rounded-full border focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary '+(disabled?'cursor-not-allowed border-border/50 bg-secondary/40 opacity-35':automatic?'cursor-default border-primary bg-primary/80':manual?'border-primary bg-primary':'border-border bg-secondary hover:border-primary hover:bg-primary/15')}><span className="sr-only">{weekday}</span>{automatic&&<span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-primary-foreground"/></button><span className="mt-1 block text-[10px] text-muted-foreground">{['M','T','W','T','F','S','S'][i]}</span></div>);})}</div><p className="mt-2 text-xs text-muted-foreground">{habitDays(g)} of {g.target_value} days this week · {habitWeeks(g)} consecutive weeks met</p><p className="mt-1 text-xs text-muted-foreground">Counts days you graded, created, reviewed flashcards, or checked in yourself</p></>}
-    {g.type==='score'&&<><div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm"><span>Last score: {last===null?'Waiting for first grade':last+'%'}</span><span>Best score: {best===null?'—':best+'%'}</span></div><div className="mt-3 text-sm tabular-nums">{p}% / {g.target_value}%</div><progress className="flexus-progress mt-2" value={Math.min(100,p/g.target_value*100)} max={100}/><button onClick={()=>openEdit(g)} className="mt-3 text-xs text-primary underline">Link a grade report</button></>}
-    {g.type==='set'&&<><div className="mt-3 flex items-center gap-2 text-sm"><button className="text-lg font-semibold underline decoration-dotted" onClick={()=>{const v=window.prompt('Correct the number of cards reviewed',String(p));if(v!==null&&Number.isFinite(Number(v))&&Number(v)>=0)void update(g,{confirmed_value:Number(v),value_edited:true});}}>{p}</button><span className="text-muted-foreground">reviewed / {setFor(g)?.total??'—'} cards</span></div><progress className="flexus-progress mt-2" value={Math.min(100,p/Math.max(1,setFor(g)?.total||g.target_value)*100)} max={100}/></>}
+    {g.type === 'habit' ? (
+      <div className="mt-3">
+        <div className="grid grid-cols-7 gap-1.5">
+          {weekDays.map((day, index) => {
+            const automatic = activityDaySet.has(day);
+            const manual = checkins.some(checkin => checkin.goal_id === g.id && checkin.day === day);
+            const future = day > today;
+            const weekday = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][index];
+            const label = automatic
+              ? 'Counted from your activity'
+              : manual
+                ? 'Uncheck ' + weekday + ' studied'
+                : 'Mark ' + weekday + ' as studied';
+            return (
+              <div key={day} className="text-center">
+                <button
+                  type="button"
+                  disabled={future || automatic}
+                  aria-label={label}
+                  title={automatic ? 'Counted from your activity' : undefined}
+                  onClick={() => void toggleCheckin(g, day)}
+                  className={'relative mx-auto flex h-7 w-7 items-center justify-center rounded-full border focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ' + (future ? 'cursor-not-allowed border-border/50 bg-secondary/40 opacity-35' : automatic ? 'cursor-default border-primary bg-primary/80' : manual ? 'border-primary bg-primary' : 'border-border bg-secondary hover:border-primary hover:bg-primary/15')}
+                >
+                  <span className="sr-only">{weekday}</span>
+                  {automatic ? <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-primary-foreground" /> : null}
+                </button>
+                <span className="mt-1 block text-[10px] text-muted-foreground">{['M', 'T', 'W', 'T', 'F', 'S', 'S'][index]}</span>
+              </div>
+            );
+          })}
+        </div>
+        <p className="mt-2 text-xs text-muted-foreground">{habitDays(g)} of {g.target_value} days this week · {habitWeeks(g)} consecutive weeks met</p>
+        <p className="mt-1 text-xs text-muted-foreground">Counts days you graded, created, reviewed flashcards, or checked in yourself</p>
+      </div>
+    ) : null}
+    {g.type === 'score' ? (
+      <div>
+        <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+          <span>Last score: {last === null ? 'Waiting for first grade' : last + '%'}</span>
+          <span>Best score: {best === null ? '—' : best + '%'}</span>
+        </div>
+        <div className="mt-3 text-sm tabular-nums">{p}% / {g.target_value}%</div>
+        <progress className="flexus-progress mt-2" value={Math.min(100, p / g.target_value * 100)} max={100} />
+        <button onClick={() => openEdit(g)} className="mt-3 text-xs text-primary underline">Link a grade report</button>
+      </div>
+    ) : null}
+    {g.type === 'set' ? (
+      <div>
+        <div className="mt-3 flex items-center gap-2 text-sm">
+          <button className="text-lg font-semibold underline decoration-dotted" onClick={() => {
+            const value = window.prompt('Correct the number of cards reviewed', String(p));
+            if (value !== null && Number.isFinite(Number(value)) && Number(value) >= 0) {
+              void update(g, { confirmed_value: Number(value), value_edited: true });
+            }
+          }}>{p}</button>
+          <span className="text-muted-foreground">reviewed / {setFor(g)?.total ?? '—'} cards</span>
+        </div>
+        <progress className="flexus-progress mt-2" value={Math.min(100, p / Math.max(1, setFor(g)?.total || g.target_value) * 100)} max={100} />
+      </div>
+    ) : null}
     {deleted&&<div className="mt-3 rounded-lg border border-amber-500/30 p-3 text-xs"><p>The linked item was deleted</p><div className="mt-2 flex gap-3"><button onClick={()=>relink(g)} className="text-primary underline">Relink</button><button onClick={()=>switchManual(g)} className="underline">Switch to manual</button></div></div>}
     {g.type==='task'&&<label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={done} onChange={e=>e.target.checked?markDone(g):void update(g,{status:'active',completed_at:null})}/> Mark done</label>}
     {g.type!=='habit'&&g.type!=='task'&&!done&&p>=g.target_value&&<button onClick={()=>markDone(g)} className="mt-4 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground">Mark done</button>}
