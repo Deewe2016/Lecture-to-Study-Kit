@@ -30,10 +30,20 @@ alter table public.goals add column if not exists completed_at timestamptz;
 alter table public.goals add column if not exists created_at timestamptz default now();
 
 -- Migrate legacy material links without deleting their source columns.
-update public.goals
-set link = jsonb_build_object('kind', case when type = 'material' then 'set' else 'file' end,
-                              'match_key', source_ref)
-where link is null and source_ref is not null;
+do $
+begin
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema='public' and table_name='goals' and column_name='source_ref'
+  ) then
+    execute $migrate$
+      update public.goals
+      set link = jsonb_build_object('kind', case when type = 'material' then 'set' else 'file' end,
+                                    'match_key', source_ref)
+      where link is null and source_ref is not null
+    $migrate$;
+  end if;
+end $;
 
 update public.goals set type = 'set' where type = 'material';
 update public.goals set status = 'done' where status is null and completed_at is not null;
