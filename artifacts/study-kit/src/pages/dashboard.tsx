@@ -58,10 +58,10 @@ export default function DashboardPage(){
   if(g.value_edited)return Number(g.confirmed_value||0);
   if(g.type==='score'){
    const matches=sessions.filter(s=>s.created_at>=g.created_at&&Number.isFinite(Number(s.result?.gradeResult?.score))&&g.link&&(
-    g.link.file_id?String(s.result?.fileId||s.result?.file_id||'')===g.link.file_id:
+    g.link.file_id?(String(s.result?.fileId||s.result?.file_id||'')===g.link.file_id||(!s.result?.fileId&&!s.result?.file_id&&String(s.result?.reportAssignmentName||s.file_name||'').trim().toLowerCase()===String(g.link.match_key||'').trim().toLowerCase())):
     String(s.result?.reportAssignmentName||s.file_name||'').trim().toLowerCase()===String(g.link.match_key||'').trim().toLowerCase()
    )).map(s=>Number(s.result.gradeResult.score));
-   return matches.length?matches[matches.length-1]:0;
+   return matches.length?matches.sort((a,b)=>a.created_at.localeCompare(b.created_at)).at(-1)!.score:0;
   }
   if(g.type==='habit')return new Set(activity.filter(a=>a.day>=week[0]&&a.day<=today).map(a=>a.day)).size;
   if(g.type==='set'&&g.link?.item_id)return new Set(activity.filter(a=>a.kind==='flashcards_reviewed'&&a.ref_id.startsWith(g.link!.item_id+':')&&a.day>=g.created_at.slice(0,10)).map(a=>a.ref_id)).size;
