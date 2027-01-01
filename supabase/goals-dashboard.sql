@@ -57,22 +57,9 @@ alter table public.goals alter column value_edited set default false;
 alter table public.goals alter column value_edited set not null;
 alter table public.goals alter column created_at set default now();
 
--- Remove only obsolete CHECK constraints on type/status/target/due/link, not columns or rows.
-do $$
-declare r record;
-begin
-  for r in
-    select conname from pg_constraint
-    where conrelid = 'public.goals'::regclass and contype = 'c'
-      and (pg_get_constraintdef(oid) ilike '%type%' or
-           pg_get_constraintdef(oid) ilike '%status%' or
-           pg_get_constraintdef(oid) ilike '%target_value%' or
-           pg_get_constraintdef(oid) ilike '%due_date%' or
-           pg_get_constraintdef(oid) ilike '%link%')
-  loop
-    execute format('alter table public.goals drop constraint %I', r.conname);
-  end loop;
-end $$;
+-- Replace only the legacy type check so the new 'set' type can be stored.
+-- No existing goal rows or columns are removed.
+alter table public.goals drop constraint if exists goals_type_check;
 
 do $$ begin
   if not exists (select 1 from pg_constraint where conrelid='public.goals'::regclass and conname='goals_type_check_v2') then
@@ -114,6 +101,13 @@ alter table public.study_activity add column if not exists ref_id text;
 alter table public.study_activity add column if not exists count integer default 1;
 alter table public.study_activity add column if not exists day date default current_date;
 alter table public.study_activity add column if not exists created_at timestamptz default now();
+
+do $ begin
+  if not exists (select 1 from pg_constraint where conrelid='public.study_activity'::regclass and conname='study_activity_kind_check_v2') then
+    alter table public.study_activity add constraint study_activity_kind_check_v2
+      check (kind in ('graded','created','flashcards_reviewed')) not valid;
+  end if;
+end $;
 
 create index if not exists goals_user_created_idx on public.goals (user_id, created_at desc);
 create index if not exists goals_user_due_idx on public.goals (user_id, due_date);
