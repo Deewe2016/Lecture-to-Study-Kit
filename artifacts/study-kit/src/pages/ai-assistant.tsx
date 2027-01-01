@@ -923,6 +923,11 @@ export default function AiAssistantPage() {
       age: Number.isInteger(Number(user.age)) && Number(user.age) > 0 ? Number(user.age) : 13,
       grade: String(user.grade || '').trim() || 'Middle school',
     };
+    const profileMissing = !(Number.isInteger(Number(user.age)) && Number(user.age) > 0) || !String(user.grade || '').trim();
+    const generationProfile = {
+      age: Number.isInteger(Number(user.age)) && Number(user.age) > 0 ? Number(user.age) : 13,
+      grade: String(user.grade || '').trim() || 'Middle school',
+    };
     const gradeContext = useGradeReport && rubric && gradeResult ? { rubric, score: gradeResult.score, grade: gradeResult.grade, summary: gradeResult.summary, categories: gradeResult.categories, strengths: gradeResult.strengths, nextSteps: gradeResult.nextSteps, targetedHints: gradeResult.targetedHints || [], weakCategories: gradeResult.categories.filter(category => { const ratio = category.maxScore > 0 ? category.score / category.maxScore : 1; return ratio < 0.6 || /fail|needs improvement|below expectations/i.test(String(category.status || '')); }).map(category => category.name) } : null;
     const gradePromptContext = gradeContext ? '\n\nGRADE REPORT CONTEXT (use this to target learning):\n' + JSON.stringify(gradeContext).slice(0, 14000) + '\nFocus on the student\'s mistakes and weak categories, use feedback and hints to address specific gaps, and calibrate tone and difficulty to the student\'s age and school grade.' : '';
     const requestText = [instruction, material ? '\n\nSOURCE MATERIAL:\n' + contentWithAnnotations() : '', gradePromptContext].filter(Boolean).join('');
@@ -936,8 +941,10 @@ export default function AiAssistantPage() {
       if (kind === 'interactive') {
         setCreateProgress('Building your interactive activity…');
         const response = await fetch('/api/generate-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction, source: combined, sourceName, sourceFileId, sourceUrl, imageDataUrl: sourceImageDataUrl || undefined, profile: generationProfile, gradeReport: gradeContext }) });
-        const payload = await response.json().catch(() => null);
-        if (!response.ok) throw Object.assign(new Error('Generation failed. Please try again.'), { statusCode: response.status, finishReason: payload?.finishReason || payload?.finish_reason || payload?.choices?.[0]?.finish_reason, validationReason: payload?.validationReason || payload?.error || 'Generation endpoint returned an unsuccessful response.' });
+        const responseBody = await response.text().catch(() => '');
+        let payload: any = null;
+        try { payload = responseBody ? JSON.parse(responseBody) : null; } catch { payload = null; }
+        if (!response.ok) throw Object.assign(new Error('Generation failed. Please try again.'), { statusCode: response.status, responseBody, finishReason: payload?.finishReason || payload?.finish_reason || payload?.choices?.[0]?.finish_reason, validationReason: payload?.validationReason || payload?.error || 'Generation endpoint returned an unsuccessful response.' });
         if (payload?.document?.type === 'doc') {
           await saveGeneratedDocument(payload, instruction);
           return;
@@ -969,9 +976,11 @@ export default function AiAssistantPage() {
             gradeReport: gradeContext,
           }),
         });
-        const payload = await response.json().catch(() => null);
+        const responseBody = await response.text().catch(() => '');
+        let payload: any = null;
+        try { payload = responseBody ? JSON.parse(responseBody) : null; } catch { payload = null; }
         const title = String(payload?.title || instruction || sourceName || 'Study Material').slice(0, 120);
-        if (!response.ok || payload?.materialType !== materialType) throw Object.assign(new Error('Generation failed. Please try again.'), { statusCode: response.status, finishReason: payload?.finishReason || payload?.finish_reason || payload?.choices?.[0]?.finish_reason, validationReason: payload?.validationReason || payload?.error || 'The generated material type did not match the requested type.' });
+        if (!response.ok || payload?.materialType !== materialType) throw Object.assign(new Error('Generation failed. Please try again.'), { statusCode: response.status, responseBody, finishReason: payload?.finishReason || payload?.finish_reason || payload?.choices?.[0]?.finish_reason, validationReason: payload?.validationReason || payload?.error || 'The generated material type did not match the requested type.' });
 
         const generatedType = materialType as 'flashcards' | 'quiz' | 'studyPlan';
         const cards = materialType === 'flashcards' && Array.isArray(payload.flashcards)
@@ -998,21 +1007,25 @@ export default function AiAssistantPage() {
         const existing = raw ? JSON.parse(raw) : [];
         if (!Array.isArray(existing)) throw new Error('Generation failed. Please try again.');
         localStorage.setItem('lecture-study-kits', JSON.stringify([kit, ...existing.filter((item: any) => item?.id !== kit.id)]));
+        let historySaveFailed = false;
         try {
           await saveKit(kit);
         } catch (historyError) {
+          historySaveFailed = true;
           console.error('[Flexus] Could not save generated material to Files/history', historyError);
           setNotice('Could not save to history. Your generated material is still available here.');
         }
         const savedContent = materialType === 'flashcards' ? { kitId: kit.id, flashcards: cards } : materialType === 'quiz' ? { kitId: kit.id, questions } : { kitId: kit.id, reviewPlan };
         const creation: AssistantCreation = { id: crypto.randomUUID(), type: materialType === 'studyPlan' ? 'plan' : materialType, title, content: savedContent, created_at: new Date().toISOString() };
         await saveCreation(creation);
-        if (!notice.startsWith('Could not save to history')) setNotice(materialType === 'flashcards' ? 'Flashcards generated and saved in Files.' : materialType === 'quiz' ? 'Quiz generated and saved in Files.' : 'Study plan generated and saved in Files.');
+        if (!historySaveFailed) setNotice(materialType === 'flashcards' ? 'Flashcards generated and saved in Files.' : materialType === 'quiz' ? 'Quiz generated and saved in Files.' : 'Study plan generated and saved in Files.');
         return;
       }
       setCreateProgress('Writing and checking your document…');
       const response = await fetch('/api/generate-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction: instruction || 'Create a clear study guide from the supplied source material.', source: combined, sourceName, sourceFileId, sourceUrl, imageDataUrl: sourceImageDataUrl || undefined, profile: generationProfile, gradeReport: gradeContext }) });
-      const payload = await response.json().catch(() => null);
+      const responseBody = await response.text().catch(() => '');
+        let payload: any = null;
+        try { payload = responseBody ? JSON.parse(responseBody) : null; } catch { payload = null; }
       await saveGeneratedDocument(payload, instruction);
     } catch (generationError) { const failure = generationError as Error & { statusCode?: number; finishReason?: string; validationReason?: string }; const detail = failure.validationReason || failure.message || 'Unknown generation error'; console.error('[Flexus] Study material generation failed', { statusCode: failure.statusCode ?? null, responseBody: (failure as any).responseBody ?? null, supabaseError: (failure as any).supabaseError ?? null, groqFinishReason: failure.finishReason ?? null, validationReason: failure.validationReason ?? detail, cause: generationError }); setCreateError('Generation failed. Please try again.'); setCreateErrorDetail(detail.slice(0, 240)); setCreateProgress(''); }
     finally { setCreateBusy(false); }
@@ -1195,7 +1208,8 @@ export default function AiAssistantPage() {
           </div>
           {assistantTab === 'create' ? (
             <section className="rounded-xl border border-border bg-card p-5">
-              <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-semibold">Create Study Material</h2><p className="mt-1 text-sm text-muted-foreground">Describe what you want to make, paste notes, or attach a source file.</p></div><button type="button" onClick={beginNewCreation} className="rounded-lg border border-border px-3 py-2 text-xs font-medium hover:bg-secondary">New</button></div>
+              <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-semibold">Create Study Material</h2><p className="mt-1 text-sm text-muted-foreground">Describe what you want to make, paste notes, or attach a source file.</p>
+                {(!(Number.isInteger(Number(user?.age)) && Number(user?.age) > 0) || !String(user?.grade || '').trim()) && <p className="mt-2 text-xs text-muted-foreground">Set your age and grade in Settings so the AI can match your level.</p>}</div><button type="button" onClick={beginNewCreation} className="rounded-lg border border-border px-3 py-2 text-xs font-medium hover:bg-secondary">New</button></div>
               {rubric && gradeResult && <div className="mt-4 rounded-lg border border-border bg-secondary/30 p-3"><label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={useGradeReport} onChange={event => setUseGradeReport(event.target.checked)} className="h-4 w-4 accent-primary"/>Use my grade report</label>{useGradeReport && <div className="mt-3 flex flex-wrap gap-2"><button type="button" onClick={() => { const p='Make flashcards on what I missed in my graded assignment.'; setCreatePrompt(p); void createStudyMaterial(p); }} className="rounded-full border border-border px-3 py-1.5 text-xs hover:bg-secondary">Flashcards on what I missed</button><button type="button" onClick={() => { const p='Create a practice quiz on my weakest categories from the grade report.'; setCreatePrompt(p); void createStudyMaterial(p); }} className="rounded-full border border-border px-3 py-1.5 text-xs hover:bg-secondary">Practice quiz on my weakest categories</button><button type="button" onClick={() => { const p='Create a study plan to improve my score based on my grade report.'; setCreatePrompt(p); void createStudyMaterial(p); }} className="rounded-full border border-border px-3 py-1.5 text-xs hover:bg-secondary">Study plan to improve my score</button></div>}</div>}
               <input ref={fileInputRef} type="file" accept=".pdf,.docx,.pptx,.xlsx,.txt,.md,.json,.csv,.png,.jpg,.jpeg" className="hidden" onChange={chooseUpload} />
               <textarea value={createPrompt} onChange={event => setCreatePrompt(event.target.value)} rows={9} disabled={createBusy} placeholder="For example: Make a study guide on photosynthesis, create a checklist for my history project, or make 15 flashcards about fractions." className="focus-ring mt-4 w-full resize-y rounded-lg border border-input bg-background px-4 py-3 text-sm leading-6 outline-none placeholder:text-muted-foreground disabled:opacity-60" />
