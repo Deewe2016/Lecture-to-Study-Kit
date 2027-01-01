@@ -136,4 +136,27 @@ create policy study_activity_update_own on public.study_activity for update to a
 drop policy if exists study_activity_delete_own on public.study_activity;
 create policy study_activity_delete_own on public.study_activity for delete to authenticated using (auth.uid() = user_id);
 
+-- Per-goal manual habit check-ins. Dates are supplied by the client in the user's local timezone.
+create table if not exists public.goal_checkins (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  goal_id uuid not null references public.goals(id) on delete cascade,
+  day date not null,
+  created_at timestamptz not null default now(),
+  constraint goal_checkins_goal_day_unique unique (goal_id, day)
+);
+create index if not exists goal_checkins_user_day_idx on public.goal_checkins (user_id, day desc);
+create index if not exists goal_checkins_goal_day_idx on public.goal_checkins (goal_id, day);
+alter table public.goal_checkins enable row level security;
+revoke all on table public.goal_checkins from anon, authenticated;
+grant select, insert, delete on table public.goal_checkins to authenticated;
+drop policy if exists goal_checkins_select_own on public.goal_checkins;
+create policy goal_checkins_select_own on public.goal_checkins for select to authenticated
+using (auth.uid() = user_id and exists (select 1 from public.goals g where g.id = goal_id and g.user_id = auth.uid()));
+drop policy if exists goal_checkins_insert_own on public.goal_checkins;
+create policy goal_checkins_insert_own on public.goal_checkins for insert to authenticated
+with check (auth.uid() = user_id and exists (select 1 from public.goals g where g.id = goal_id and g.user_id = auth.uid()));
+drop policy if exists goal_checkins_delete_own on public.goal_checkins;
+create policy goal_checkins_delete_own on public.goal_checkins for delete to authenticated
+using (auth.uid() = user_id and exists (select 1 from public.goals g where g.id = goal_id and g.user_id = auth.uid()));
 notify pgrst, 'reload schema';
