@@ -99,7 +99,10 @@ const readJson = async (r: Response) => {
   return { raw, body };
 };
 
-export default function GoalsPage() {
+export default function GoalsPage({ goalId }: { goalId?: string } = {}) {
+  useEffect(() => {
+    if (goalId) window.scrollTo(0, 0);
+  }, [goalId]);
   const user = getStoredUser();
   const [goals, setGoals] = useState<Goal[]>([]),
     [activity, setActivity] = useState<Activity[]>([]),
@@ -661,8 +664,12 @@ export default function GoalsPage() {
     },
   ];
 
-  const visible =
-    formOpen && step === 2 && (type === "score" || type === "set")
+  const selected = goals.find((g) => g.id === goalId);
+  const visible = goalId
+    ? selected && !formOpen
+      ? [selected]
+      : []
+    : formOpen && step === 2 && (type === "score" || type === "set")
       ? []
       : goals.filter((g) =>
           archived ? g.status === "archived" : g.status !== "archived",
@@ -671,26 +678,44 @@ export default function GoalsPage() {
     "w-full min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-sm";
   const action = "text-sm font-medium text-primary hover:underline";
   return (
-    <div className="mx-auto w-full max-w-6xl px-5 py-8 sm:px-8">
-      <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-xs uppercase tracking-[.18em] text-muted-foreground">
-            Workspace
-          </p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight">Goals</h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Choose something to work toward, then see what counts and what to do
-            next.
-          </p>
+    <div
+      className={
+        "mx-auto w-full px-5 py-8 sm:px-8 " +
+        (goalId ? "max-w-3xl" : "max-w-6xl")
+      }
+    >
+      {goalId ? (
+        <header className="mb-5">
+          <Link className={action} href="/goals">
+            ← All goals
+          </Link>
+          <h1 className="mt-4 break-words text-3xl font-semibold">
+            {selected?.title || "Goal details"}
+          </h1>
+        </header>
+      ) : (
+        <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="text-xs uppercase tracking-[.18em] text-muted-foreground">
+              Workspace
+            </p>
+            <h1 className="mt-2 text-3xl font-semibold tracking-tight">
+              Goals
+            </h1>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Choose something to work toward, then see what counts and what to
+              do next.
+            </p>
+          </div>
+          <button
+            disabled={!user?.id || formOpen}
+            onClick={createNew}
+            className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            New goal
+          </button>
         </div>
-        <button
-          disabled={!user?.id || formOpen}
-          onClick={createNew}
-          className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          New goal
-        </button>
-      </div>
+      )}
       {error && (
         <div
           role="alert"
@@ -911,7 +936,7 @@ export default function GoalsPage() {
           )}
         </section>
       )}
-      {!formOpen && (
+      {!goalId && !formOpen && (
         <button
           className={action + " mb-4"}
           onClick={() => setArchived(!archived)}
@@ -925,6 +950,8 @@ export default function GoalsPage() {
       )}
       {loading ? (
         <p>Loading goals…</p>
+      ) : goalId && formOpen ? null : goalId && !selected && !error ? (
+        <p>This goal is unavailable. It may have been deleted.</p>
       ) : !visible.length ? (
         <p className="text-muted-foreground">
           {error
@@ -936,8 +963,9 @@ export default function GoalsPage() {
                 : "Start with one small goal. Choose New goal to get started."}
         </p>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className={goalId ? "grid gap-4" : "grid gap-4 lg:grid-cols-2"}>
           {visible.map((g) => {
+            const archived = g.status === "archived";
             const { p, status, reason, scores, planned, checked } = summary(g);
             const active = g.status === "active",
               done = g.status === "done";
@@ -960,6 +988,19 @@ export default function GoalsPage() {
             };
             return (
               <article
+                onClick={(e) => {
+                  if (
+                    !goalId &&
+                    !(e.target as Element).closest(
+                      "a,button,label,input,select,details,summary,form",
+                    ) &&
+                    !window.getSelection()?.toString()
+                  )
+                    e.currentTarget
+                      .querySelector<HTMLAnchorElement>("h2 a")
+                      ?.click();
+                }}
+                style={{ cursor: goalId ? undefined : "pointer" }}
                 aria-busy={pending.includes(g.id)}
                 inert={pending.includes(g.id)}
                 key={g.id}
@@ -992,7 +1033,19 @@ export default function GoalsPage() {
                     </span>
                   )}
                 </div>
-                <h2 className="text-lg font-semibold">{g.title}</h2>
+                {!goalId && (
+                  <h2 className="text-lg font-semibold">
+                    <Link
+                      href={"/goals/" + encodeURIComponent(g.id)}
+                      className="flex items-center justify-between gap-2 hover:text-primary"
+                    >
+                      <span>{g.title}</span>
+                      <span aria-hidden="true" className="text-primary">
+                        →
+                      </span>
+                    </Link>
+                  </h2>
+                )}
                 {!archived && (
                   <>
                     {g.type === "habit" && (

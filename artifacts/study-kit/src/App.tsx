@@ -3526,7 +3526,8 @@ function Router() {
             component={FilesPage}
           />
 
-          <Route path="/goals" component={GoalsPage} />
+          <Route path="/goals/:goalId">{params => <GoalsPage key={params.goalId} goalId={params.goalId}/>}</Route>
+          <Route path="/goals"><GoalsPage /></Route>
           <Route path="/dashboard" component={DashboardPage} />
 
           <Route

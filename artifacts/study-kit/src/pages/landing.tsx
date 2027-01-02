@@ -382,7 +382,7 @@ export default function LandingPage() {
           </div>
 
           <p className="text-[11px] text-muted-foreground sm:text-right">
-            © 2026 Flexus. Built for students.
+            © 2026 Flexus. Built for students. <span className="ml-2 font-medium text-foreground">By Derek</span>
           </p>
         </div>
       </footer>

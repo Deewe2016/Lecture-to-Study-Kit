@@ -586,7 +586,10 @@ export default function AiAssistantPage() {
       const requested = params.get('session') || params.get('sessionId');
       const lastId = requested || localStorage.getItem('flexus-last-assistant-session-' + user.id);
       const last = lastId ? rows.find(item => item.id === lastId) : undefined;
-      if (last && !params.get('gradeReportId')) void openSession(last);
+      if (last && !params.get('gradeReportId')) {
+        const report=window.location.hash==='#grade-result' && last.result?.gradeResult;
+        void openSession(report?{...last,result:{...last.result,assistantTab:'grade'}}:last)
+      }
       else if (lastId && !last) { localStorage.removeItem('flexus-last-assistant-session-' + user.id); const clearedUrl = new URL(window.location.href); clearedUrl.searchParams.delete('session'); clearedUrl.searchParams.delete('sessionId'); window.history.replaceState({}, '', clearedUrl.toString()); startNewSession(); }
     }).catch(() => { if (active) setSessionSaveStatus('error'); });
     return () => { active = false; };
@@ -1183,6 +1186,11 @@ export default function AiAssistantPage() {
     const ratio = category.maxScore > 0 ? category.score / category.maxScore : 1;
     return ratio < 0.6 || /fail|needs improvement|below expectations/.test(status);
   }).length || 0;
+  useEffect(()=>{
+    if(!gradeResult||assistantTab!=='grade'||window.location.hash!=='#grade-result')return;
+    const frame=requestAnimationFrame(()=>document.getElementById('grade-result')?.scrollIntoView({block:'start'}));
+    return ()=>cancelAnimationFrame(frame)
+  },[gradeResult,assistantTab]);
   const shouldEmphasizeHints = Boolean(gradeResult && (gradeResult.score < 60 || failingCategoryCount > 1));
 
   return (
@@ -1339,7 +1347,7 @@ export default function AiAssistantPage() {
             </div>
           </article>}
 
-          {gradeResult && <article className="rounded-xl border border-border bg-card p-5">
+          {gradeResult && <article id="grade-result" className="scroll-mt-20 rounded-xl border border-border bg-card p-5">
             <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-4">
               <div><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Step 3 · Your grade</p><div className="mt-1 flex items-baseline gap-3"><span className="text-4xl font-semibold tabular-nums">{gradeResult.score}%</span><span className="text-2xl font-semibold text-muted-foreground">{gradeResult.grade}</span></div></div>
               <p className="max-w-xl text-sm leading-6 text-muted-foreground">{gradeResult.summary}</p>
