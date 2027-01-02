@@ -256,7 +256,7 @@ export default function LandingPage() {
           </h2>
           <div className="mt-3 space-y-3 text-sm leading-6 text-muted-foreground">
             <p>
-              Hi, I'm Derek, and I'm in fifth grade. I built Flexus, a workspace that makes learning easier by bringing all your study needs together in one place. With Flexus, you can take notes, organize files, create whiteboards, set goals, schedule events, collaborate with others, get feedback on your work, and generate personalized study materials with AI.
+              Hi, I'm Derek, and I'm in fifth grade. I love learning and technology, so I built Flexus, a workspace that makes learning easier by bringing all your study needs together in one place. With Flexus, you can take notes, organize files, create whiteboards, set goals, schedule events, collaborate with others, get feedback on your work, and generate personalized study materials with AI.
             </p>
             <p>
               I created Flexus to help students learn more effectively by using AI to provide study materials, personalized plans, and feedback instead of simply giving them answers. I built Flexus with the help of large language models (LLMs), and I'm still working to improve it.
