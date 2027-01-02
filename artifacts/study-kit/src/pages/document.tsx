@@ -1,3 +1,4 @@
+import {StudyBox} from "@/components/workspace-ai"
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { EditorContent, useEditor } from '@tiptap/react';
@@ -344,6 +345,7 @@ function ToolbarButton({
 
 export default function DocumentPage({ params }: { params: { id: string } }) {
   const { id } = params;
+  const [coachText,setCoachText]=useState<string|null>(null);
   const [document, setDocument] = useState<DocumentRow | null>(null);
   const [title, setTitle] = useState('Untitled Document');
   const titleRef = useRef('Untitled Document');
@@ -499,14 +501,16 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
   }, [editor, comments, document]);
 
   const save = async () => {
-    if (!editor || !document || !canEdit || !permissionsLoaded) return;
+    if (!editor || !document || !canEdit || !permissionsLoaded) return false;
     setStatus('Saving...');
     try {
       await saveDocument(document.id, titleRef.current, editor.getJSON());
       setStatus('Saved');
+      return true;
     } catch (saveError) {
       setStatus('Error');
       setError(saveError instanceof Error ? saveError.message : 'Could not save document.');
+      return false;
     }
   };
 
@@ -800,6 +804,7 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
         </>}
         <span className="document-editor-separator" />
 
+        <span><button type="button" className="document-editor-button whitespace-nowrap text-primary" onClick={()=>{const {from,to}=editor.state.selection;setCoachText((from===to?editor.getText():editor.state.doc.textBetween(from,to," ")).slice(0,7500))}}>Ask Flexus</button></span>
         <ToolbarButton label="Bold" active={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()}><strong>B</strong></ToolbarButton>
         <ToolbarButton label="Italic" active={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()}><em>I</em></ToolbarButton>
         <ToolbarButton label="Underline" active={editor.isActive('underline')} onClick={() => editor.chain().focus().toggleUnderline().run()}><UnderlineIcon size={17} strokeWidth={2.2} /></ToolbarButton>
@@ -855,6 +860,13 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
       </section>
 
 
+      {coachText!==null && createPortal(
+        <div className="document-share-overlay" role="dialog" aria-label="Document study assistant">
+          <div className="w-full max-w-lg max-h-[85dvh] overflow-auto rounded-2xl bg-background p-4">
+            <div className="mb-3 flex items-center gap-3"><p className="flex-1 text-xs text-muted-foreground">Uses your selection or the first 7,500 characters of this document when you ask.</p><button type="button" onClick={()=>setCoachText(null)}>Close</button></div>
+            <StudyBox beforeDraft={save} title={title} context={title+"\n"+coachText} label="Summarize notes" prompt="Summarize my notes and give me three review questions. If no notes are available, ask me for them."/>
+          </div>
+        </div>,window.document.body)}
       {shareOpen && createPortal(
         <div className="document-share-overlay" role="dialog" aria-modal="true" aria-labelledby="document-share-title">
           <div className="document-share-dialog">

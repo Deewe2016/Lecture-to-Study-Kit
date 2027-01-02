@@ -1,3 +1,4 @@
+import {FileOrganizer} from "@/components/file-organizer"
 import {TopicTag} from '@/components/study-tools'
 import {usePractice} from '@/lib/use-practice'
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -2091,6 +2092,11 @@ export default function FilesPage() {
             </div>}
           </div>
           <button type="button" onClick={() => setFolderDrawerOpen(true)} className="mb-4 flex min-h-11 items-center gap-2 rounded-lg border border-border bg-card px-4 text-xs font-semibold xl:hidden"><FolderOpen size={15} className="text-primary"/> Browse folders</button>
+          {me && section==="mine" && <FileOrganizer key={me.id} owner={me.id} root={root} folders={visibleFolders} reload={load} api={api} open={id=>{setSearch("");setSelected(id)}} entries={[
+            ...mine.map(f=>({id:f.id,name:f.name,table:"files" as const,folder_id:f.folder_id,tag:practice.tags["file:"+f.id]||""})),
+            ...mineDocuments.map(d=>({id:d.id,name:d.title,table:"documents" as const,folder_id:d.folder_id,tag:practice.tags["doc:"+d.id]||"",get excerpt(){return extractDocumentText(d.content).slice(0,160)}})),
+            ...mineWhiteboards.map(w=>({id:w.id,name:w.title,table:"whiteboards" as const,folder_id:w.folder_id,tag:""}))
+          ]}/>}
           {!selected ? <div>
             <div className="flex items-center justify-between"><div><h2 className="font-serif text-2xl">Recent</h2><p className="mt-1 text-xs text-muted-foreground">Your latest files and study kits</p></div></div>
             {!recentItems.length ? <div className="mt-5 rounded-2xl border border-dashed border-primary/30 bg-card/70 p-12 text-center"><div className="mx-auto flex w-fit items-center gap-2 text-primary"><UploadCloud size={30}/><BookOpen size={30}/></div><h2 className="mt-4 font-serif text-2xl">Nothing here yet</h2><p className="mt-2 text-sm text-muted-foreground">Use + New above to add something to your workspace.</p></div> : <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{recentItems.map(item => item.kind === 'file' ? fileCard(item.file) : item.kind === 'document' ? documentCard(item.document) : item.kind === 'whiteboard' ? whiteboardCard(item.whiteboard) : kitCard(item.kit))}</div>}

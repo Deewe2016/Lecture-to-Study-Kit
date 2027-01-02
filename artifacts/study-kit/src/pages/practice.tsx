@@ -1,3 +1,5 @@
+import {StudyBox} from "@/components/workspace-ai"
+import {readDraft} from "@/lib/study-draft"
 import { aiFetch } from "@/lib/ai-fetch";
 import { useState, useEffect, useRef } from "react";
 import { Link } from "wouter";
@@ -60,8 +62,9 @@ export default function PracticePage() {
           ? 2
           : 0,
   );
-  const [topic, setTopic] = useState(params().get("topic") || "");
-  const [notes, setNotes] = useState("");
+  const [draft] = useState(()=>readDraft("practice"));
+  const [topic, setTopic] = useState(draft?.title || params().get("topic") || "");
+  const [notes, setNotes] = useState(draft?.notes || "");
   const [count, setCount] = useState(5);
   const [minutes, setMinutes] = useState(5);
   const [mode, setMode] = useState("Mixed questions");
@@ -296,6 +299,7 @@ export default function PracticePage() {
                 Review mistakes
               </button>
             </div>
+            <StudyBox compact title={result.topic} context={JSON.stringify({topic:result.topic,score,missed:result.questions.flatMap((q,i)=>result.answers[i]===q.answer?[]:[{question:q.prompt,correct:q.options[q.answer],chosen:q.options[result.answers[i]]}])})} label="Review my results" prompt="Explain what I should review based on my mistakes and give a similar practice question. If I got everything right, challenge me."/>
             {result.questions.map((x, i) => (
               <div key={i} className="border-t border-border pt-3">
                 <strong>
@@ -564,6 +568,7 @@ function Mistakes() {
                 <div className="space-y-3 rounded-2xl bg-primary/10 p-4">
                   <strong>{m.answer}</strong>
                   <p>{m.note}</p>
+                  <StudyBox compact title={m.topic} context={[m.prompt,m.answer,m.note].join("\n")} label="Explain this answer" prompt="Explain this answer step by step and give me a memory tip."/>
                   <div className="flex flex-wrap gap-2">
                     <button className={button} onClick={() => mark(m, true)}>
                       Got it
@@ -888,6 +893,7 @@ function Trials() {
             </p>
           ) : (
             <>
+              <StudyBox key={selected.id} compact title={selected.topic} label="Compare attempts" context={JSON.stringify(rows.slice(0,10))} prompt="Compare these recent attempts, respecting whether lower is better. Suggest one change to try next without assuming causation."/>
               <p className="text-primary font-semibold">
                 Best result · {best.value} {best.unit} ({best.change})
               </p>

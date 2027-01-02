@@ -1,3 +1,4 @@
+import {GoalCoach} from "@/components/workspace-ai"
 import {
   track,
   weekdays,
@@ -1136,6 +1137,7 @@ export default function GoalsPage({ goalId }: { goalId?: string } = {}) {
                     </Link>
                   </h2>
                 )}
+                {goalId && !archived && <GoalCoach goal={g}/>}
                 {!archived && (
                   <>
                     {g.type === "habit" && (

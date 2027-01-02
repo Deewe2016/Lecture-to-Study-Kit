@@ -1,3 +1,5 @@
+import {StudyBox} from "@/components/workspace-ai"
+import {readDraft} from "@/lib/study-draft"
 import { aiFetch } from "@/lib/ai-fetch";
 import { Component, type ErrorInfo, type ReactNode, useEffect, useMemo, useState } from 'react';
 import {
@@ -633,6 +635,7 @@ class CalendarErrorBoundary extends Component<CalendarErrorBoundaryProps, Calend
 }
 
 function EventEditor({
+  studyDraft,
   initialEvent,
   selectedDate,
   editScope,
@@ -640,6 +643,7 @@ function EventEditor({
   onSaved,
   onRequestDelete,
 }: {
+  studyDraft?: string;
   initialEvent: CalendarEvent | null;
   selectedDate: Date;
   editScope: 'series' | 'occurrence';
@@ -693,10 +697,10 @@ function EventEditor({
   const [attachmentType, setAttachmentType] = useState<'study_kit' | 'file'>('study_kit');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [editorTab, setEditorTab] = useState<'manual'|'ai'>('manual');
-  const [aiDescription, setAiDescription] = useState('');
-  const [aiWeeks, setAiWeeks] = useState('12');
-  const [aiColor, setAiColor] = useState('tomato');
+  const [editorTab, setEditorTab] = useState<'manual'|'ai'>(studyDraft?'ai':'manual');
+  const [aiDescription, setAiDescription] = useState(studyDraft||'');
+  const [aiWeeks, setAiWeeks] = useState(studyDraft?'1':'12');
+  const [aiColor, setAiColor] = useState(studyDraft?'blueberry':'tomato');
   const [aiAllDay, setAiAllDay] = useState(false);
   const [aiEmailReminder, setAiEmailReminder] = useState(false);
   const [aiReminderMinutes, setAiReminderMinutes] = useState(10);
@@ -1472,7 +1476,10 @@ export default function CalendarPage() {
   const [miniCalendarOpen, setMiniCalendarOpen] = useState(false);
   const [date,setDate]=useState(()=>{const raw=new URLSearchParams(location.search).get('date');const d=new Date(raw+'T12:00:00');return raw&&Number.isFinite(+d)?d:new Date()})
   const [baseEvents, setBaseEvents] = useState<CalendarEvent[]>([]);
-  const [editor, setEditor] = useState<{ event: CalendarEvent | null; date: Date; editScope: 'series' | 'occurrence' } | null>(null);
+  const [editor, setEditor] = useState<{ event: CalendarEvent | null; date: Date; editScope: 'series' | 'occurrence'; studyDraft?:string } | null>(()=>{
+    const draft=readDraft("calendar")
+    return draft?{event:null,date,editScope:"series",studyDraft:draft.notes?"Schedule one 20-minute study session "+(date.getHours()<17?"today":"tomorrow")+" at 5 PM for this goal: "+draft.title:draft.title}:null
+  });
   const [seriesDialog, setSeriesDialog] = useState<{ event: CalendarEvent; action: 'edit' | 'delete' } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -1624,6 +1631,9 @@ export default function CalendarPage() {
             <div className="flex min-h-[60vh] items-center justify-center text-sm text-muted-foreground">Loading calendar…</div>
           ) : (
             <div className="overflow-auto p-4 sm:p-6">
+              {view==="day" && !!schedule.length && <div className="mb-3 print:hidden">
+                <StudyBox compact key={formatInputDate(date)} title="Study around my schedule" label="Find study time" prompt="Find up to two free 25-minute study blocks between 8 AM and 8 PM on the selected date. Respect existing commitments and the current time. Only propose times, never claim to book them." context={JSON.stringify({day:formatInputDate(date),now:localDateTimeInput(new Date().toISOString()),busy:schedule.map(e=>({start:localDateTimeInput(e.start_at),end:localDateTimeInput(e.end_at),allDay:e.all_day}))})}/>
+              </div>}
               {!!clashes.length&&<div role="status" className="mb-3 rounded-xl border border-primary/30 bg-primary/10 p-3 text-sm">Overlapping times on {shortDate(date)} · {clashes.map(e=>e.title+' ('+clock(e.start_at)+')').join(' and ')}</div>}
               {view === 'month' && <MonthView date={date} events={events} onSelectDay={(next) => { setDate(next); setView('day'); }} onEvent={openEvent} />}
               {view === 'week' && <TimeGrid date={date} events={events} days={Array.from({ length: 7 }, (_, index) => addDays(startOfWeek(date), index))} onEvent={openEvent} />}
@@ -1662,6 +1672,7 @@ export default function CalendarPage() {
           onError={(error) => setError(`Calendar editor error: ${error.message}`)}
         >
           <EventEditor
+            studyDraft={editor.studyDraft}
             initialEvent={editor.event}
             selectedDate={editor.date}
             editScope={editor.editScope}

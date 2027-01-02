@@ -1,3 +1,5 @@
+import {DailyCoach} from "@/components/workspace-ai"
+import {suggestedGoals} from "@/lib/workspace"
 import {PracticeStrip} from '@/components/study-tools'
 import {usePractice} from '@/lib/use-practice'
 import { GoalBar } from "@/components/goal-review";
@@ -88,6 +90,7 @@ export default function DashboardPage(){
  const SectionState=({section}:{section:keyof typeof states})=>isLoading(section)?<div className="h-20 animate-pulse rounded-lg bg-secondary"/>:states[section]==='error'?<p className="text-xs text-muted-foreground">This section could not be loaded.</p>:null;
  return <div className="mx-auto w-full max-w-6xl px-5 py-8 sm:px-8">
   <div className="mb-7"><p className="text-xs uppercase tracking-[.18em] text-muted-foreground">Workspace</p><h1 className="mt-2 text-3xl font-semibold tracking-tight">Dashboard</h1><p className="mt-2 text-sm text-muted-foreground">A quick view of your study activity and next steps.</p></div>
+  <DailyCoach goals={suggestedGoals(goals.filter(g=>g.type!=="habit"||g.link?.weekdays||!automaticDays.has(today)),today,week.indexOf(today),checkins)}/>
   <PracticeStrip events={events}/>
   <div className="grid items-stretch [&>section]:min-w-0 gap-3 lg:grid-cols-2">
    <section className="rounded-xl border border-border bg-card p-4"><div className="flex items-center justify-between"><h2 className="font-semibold">Today's focus</h2><span className="text-xs text-muted-foreground">{new Date().toLocaleDateString(undefined,{weekday:'long',month:'short',day:'numeric'})}</span></div><SectionState section="goals"/><SectionState section="calendar"/>{!isLoading('goals')&&!isLoading('calendar')&&states.goals==='ready'&&states.calendar==='ready'&&focus.length===0&&<p className="mt-4 text-sm text-muted-foreground">Nothing urgent scheduled for today.</p>}{focus.map((item,i)=><Link key={item.title+i} href={item.href} className="mt-3 flex items-center justify-between rounded-lg border border-border p-3 hover:bg-secondary"><span className="min-w-0"><span className="block truncate text-sm font-medium">{item.title}</span><span className="text-xs text-muted-foreground">{dateLabel(item.date)}</span></span><span className="text-xs text-primary">Open</span></Link>)}</section>

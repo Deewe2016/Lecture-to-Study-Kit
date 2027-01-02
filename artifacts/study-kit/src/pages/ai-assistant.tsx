@@ -1,3 +1,6 @@
+import {workspaceIntent} from "@/lib/workspace"
+import {openDraft,readDraft} from "@/lib/study-draft"
+import {StudyBox} from "@/components/workspace-ai"
 import { aiFetch } from "@/lib/ai-fetch";
 import {TopicTag} from '@/components/study-tools'
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
@@ -585,6 +588,12 @@ export default function AiAssistantPage() {
       if (!active) return;
       setError(''); setCreateError(''); setCreateErrorDetail('');
       const params = new URLSearchParams(window.location.search);
+      const draft=readDraft("assistant")
+      if(draft && !params.has("session")){
+        setAssistantTab("create");setSourceText(draft.notes);setSourceName(draft.title)
+        setCreatePrompt("Make flashcards from these study notes.")
+        return
+      }
       const requested = params.get('session') || params.get('sessionId');
       const lastId = requested || localStorage.getItem('flexus-last-assistant-session-' + user.id);
       const last = lastId ? rows.find(item => item.id === lastId) : undefined;
@@ -1092,10 +1101,13 @@ export default function AiAssistantPage() {
     }
   };
 
+  const intent=workspaceIntent(chatInput)
+  const [reviewRequest,setReviewRequest]=useState(false)
   const sendMessage = async (event: FormEvent) => {
     event.preventDefault();
     const question = chatInput.trim();
     if (!question || chatBusy || busy) return;
+    if(intent&&!reviewRequest){setReviewRequest(true);return}
     const history = [...chatMessages, { role: 'user' as const, content: question }];
     setChatMessages(history);
     setChatInput('');
@@ -1355,6 +1367,7 @@ export default function AiAssistantPage() {
             <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-4">
               <div><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Step 3 · Your grade</p><div className="mt-1 flex items-baseline gap-3"><span className="text-4xl font-semibold tabular-nums">{gradeResult.score}%</span><span className="text-2xl font-semibold text-muted-foreground">{gradeResult.grade}</span></div></div>
               <p className="max-w-xl text-sm leading-6 text-muted-foreground">{gradeResult.summary}</p>
+              <StudyBox key={activeSessionId+String(gradeCompletedAt)} compact title="Grade feedback" label="Practice weak areas" context={JSON.stringify({summary:gradeResult.summary,steps:gradeResult.nextSteps,hints:gradeResult.targetedHints})} prompt="Make a targeted mini lesson and practice questions based on this feedback. Give hints before answers."/>
             </div>
             <div className="mt-5 space-y-3">{gradeResult.categories.map((category, index) => <section key={category.name + index} className="rounded-lg border border-border p-4">
               <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">{category.name}</h3><span className="text-sm font-semibold tabular-nums">{category.score}/{category.maxScore}</span></div>
@@ -1394,8 +1407,14 @@ export default function AiAssistantPage() {
             {chatBusy && <p className="text-xs text-muted-foreground">Thinking…</p>}
           </div>
           <form onSubmit={sendMessage} className="border-t border-border p-3">
+            {intent&&<div className="mb-3 rounded-xl bg-primary/5 p-3 text-sm">
+              <p>{reviewRequest?"Nothing has changed yet. ":""}Review your request in {intent==="files"?"Files":"Calendar"} before saving. {reviewRequest&&"Or press Send again to ask for advice."}</p>
+              <button type="button" className="mt-2 rounded-full bg-primary px-3 py-2 text-xs text-primary-foreground" onClick={()=>{
+                try{openDraft(intent,{title:chatInput.trim().slice(0,500),notes:""})}catch{setError("Could not open this draft. Check your browser storage.")}
+              }}>{intent==="files"?"Organize in Files":"Draft in Calendar"}</button>
+            </div>}
             <div className="flex items-end gap-2 rounded-xl border border-input bg-background p-2">
-              <textarea value={chatInput} onChange={event => setChatInput(event.target.value)} rows={2} disabled={chatBusy || busy} placeholder="Ask a study question…" className="focus-ring max-h-32 min-h-10 flex-1 resize-y bg-transparent px-2 py-1.5 text-sm leading-5 outline-none placeholder:text-muted-foreground disabled:opacity-60" />
+              <textarea value={chatInput} onChange={event => {setChatInput(event.target.value);setReviewRequest(false)}} rows={2} disabled={chatBusy || busy} placeholder="Ask a study question…" className="focus-ring max-h-32 min-h-10 flex-1 resize-y bg-transparent px-2 py-1.5 text-sm leading-5 outline-none placeholder:text-muted-foreground disabled:opacity-60" />
               <button type="submit" disabled={!chatInput.trim() || chatBusy || busy} aria-label="Send message" className="focus-ring inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground disabled:opacity-50"><Send size={16} /></button>
             </div>
           </form>
