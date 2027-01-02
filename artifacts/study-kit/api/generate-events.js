@@ -1,8 +1,11 @@
+import { calendarSearch } from "../server/calendar-search.js";
 import { groqFetch, sendBusy } from "../server/groq.js";
 export default async function handler(req, res) {
   if (req.method !== "POST") {
     return res.status(405).json({ error: "Method not allowed." });
   }
+
+  if (["find-to-delete", "delete"].includes(req.body?.action)) return calendarSearch(req.body, res);
 
   const prompt = typeof req.body?.prompt === "string"
     ? req.body.prompt.trim()
