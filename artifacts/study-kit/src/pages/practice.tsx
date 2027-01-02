@@ -610,78 +610,245 @@ function Mistakes() {
 
 function Trials() {
   const { data, save } = usePractice();
-  const [id, setId] = useState("");
-  const selected = data.trials.find((t) => t.id === id) || data.trials[0];
+  const [id, setId] = useState(data.trials[0]?.id ?? "");
+  const selected = data.trials.find((t) => t.id === id);
   const rows = selected ? trialSeries(data.trials, selected) : [];
-  const best = selected
-    ? (selected.lower ? Math.min : Math.max)(...rows.map((x) => x.value))
-    : 0;
-  const max = Math.max(1, ...rows.map((x) => x.value), selected?.target || 0);
+  const [example, setExample] = useState("");
+  const [status, setStatus] = useState("");
   const [error, setError] = useState("");
+  const [lower, setLower] = useState(selected?.lower ?? false);
+  function choose(t?: Trial, preset = "") {
+    setId(t?.id ?? "");
+    setLower(t?.lower ?? preset === "speed");
+    setExample(preset);
+    setStatus("");
+    setError("");
+  }
+  const speed = example === "speed";
+  const best = rows.reduce<Trial | undefined>(
+    (b, t) => (!b || (t.lower ? t.value < b.value : t.value > b.value) ? t : b),
+    undefined,
+  );
   function record(form: HTMLFormElement) {
     const fields = new FormData(form);
-    const get = (key: string) => String(fields.get(key) || "").trim();
+    const get = (name: string) => String(fields.get(name) ?? "").trim();
     const t: Trial = {
       id: crypto.randomUUID(),
       topic: get("topic"),
-      date: get("date"),
       unit: get("unit"),
-      change: get("change"),
-      value: +get("value"),
-      lower: get("direction") === "lower",
-      target: +get("target"),
+      date: get("date"),
+      lower,
+      change: get("change") || "Attempt " + (rows.length + 1),
+      value: Number(get("value")),
+      target: Number(get("target")),
       notes: get("notes"),
     };
-    if (!t.topic || !t.unit || !t.change) {
-      setError("Add a project, a unit and a description of the run.");
+    if (!t.topic || !t.unit) {
+      setError("Enter an activity and a unit of measurement.");
       return;
     }
     if (save((d) => ({ ...d, trials: [t, ...d.trials] }))) {
-      setId(t.id);
-      setError("");
-      for (const key of ["change", "value", "notes"])
-        (form.elements.namedItem(key) as HTMLInputElement).value = "";
+      choose(t);
+      setStatus(
+        "Saved " +
+          t.value +
+          " " +
+          t.unit +
+          ". " +
+          outcome(t) +
+          " Enter your next result below.",
+      );
     }
   }
+  function outcome(t: Trial) {
+    const gap = t.lower ? t.value - t.target : t.target - t.value;
+    return gap <= 0
+      ? "Target met."
+      : Number(gap.toPrecision(10)) +
+          " " +
+          t.unit +
+          (t.lower ? " over target." : " short of target.");
+  }
   return (
-    <div className="grid gap-4 md:grid-cols-2 items-start">
-      <form
-        className={card}
-        key={selected?.topic + "-" + selected?.unit + "-" + selected?.lower}
-        onSubmit={(e) => {
-          e.preventDefault();
-          record(e.currentTarget);
-        }}
-      >
-        <h2 className={title}>Record a trial</h2>
-        <p className={hint}>
-          Compare a prototype, lab measurement or timed drill. Keep the units
-          consistent across attempts.
+    <div className="space-y-4">
+      <section className="rounded-2xl bg-primary/5 p-5 space-y-2">
+        <h2 className={title}>Compare your attempts</h2>
+        <p>
+          One trial is one attempt at the same activity. Measure the result
+          yourself, then enter it here to see what worked best.
         </p>
+        <p className={hint}>
+          For example, a glider stays up for 12 seconds. After you adjust the
+          wings, it flies for 16 seconds. That’s two trials, with a best time of
+          16 seconds and an average of 14.
+        </p>
+      </section>
+      {!!data.trials.length && (
         <label className="block">
-          Project or skill
-          <input
+          Choose an activity or start a new one
+          <select
             className={input}
-            list="practice-topics"
-            name="topic"
-            defaultValue={selected?.topic}
-            required
-            maxLength={100}
-            placeholder="Glider flight"
-          />
+            value={selected?.id ?? ""}
+            onChange={(e) =>
+              choose(data.trials.find((t) => t.id === e.target.value))
+            }
+          >
+            <option value="">+ New activity</option>
+            {data.trials
+              .filter((t) => trialSeries(data.trials, t)[0] === t)
+              .map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.topic} · {t.unit} · {t.lower ? "lower" : "higher"} is
+                  better
+                </option>
+              ))}
+          </select>
         </label>
-        <label className="block">
-          Run or change
-          <input
-            className={input}
-            name="change"
-            required
-            maxLength={200}
-            placeholder="Model B · adjusted wing angle"
-          />
-        </label>
-        <div className="grid grid-cols-2 gap-3">
-          <label>
+      )}
+      <div className="grid gap-4 md:grid-cols-2 items-start">
+        <form
+          className={card}
+          key={selected?.id || example}
+          onSubmit={(e) => {
+            e.preventDefault();
+            record(e.currentTarget);
+          }}
+        >
+          {status && (
+            <p
+              role="status"
+              className="rounded-xl bg-primary/10 p-3 text-sm font-medium text-primary"
+            >
+              {status}
+            </p>
+          )}
+          {selected ? (
+            <>
+              <h2 className={title}>{selected.topic}</h2>
+              <p className={hint}>
+                Measured in {selected.unit}.{" "}
+                {selected.lower ? "Lower" : "Higher"} is better.
+              </p>
+            </>
+          ) : (
+            <>
+              <h2 className={title}>1. What are you measuring?</h2>
+              <p className={hint}>
+                Fill in an example or enter your own activity. Nothing saves
+                until you select Save trial.
+              </p>
+              <div className="flex flex-wrap gap-2 text-sm">
+                <button
+                  type="button"
+                  className={quiet}
+                  onClick={() => choose(undefined, "flight")}
+                >
+                  Glider flight
+                </button>
+                <button
+                  type="button"
+                  className={quiet}
+                  onClick={() => choose(undefined, "speed")}
+                >
+                  Timed puzzle
+                </button>
+                {example && (
+                  <button
+                    type="button"
+                    className={quiet}
+                    onClick={() => choose()}
+                  >
+                    Clear example
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+          <label className={selected ? "hidden" : "block"}>
+            Activity name
+            <input
+              className={input}
+              name="topic"
+              required
+              maxLength={100}
+              placeholder="Glider flight"
+              defaultValue={
+                selected?.topic ||
+                (example ? (speed ? "Timed puzzle" : "Glider flight") : "")
+              }
+            />
+          </label>
+          <label className={selected ? "hidden" : "block"}>
+            Unit of measurement
+            <input
+              className={input}
+              name="unit"
+              required
+              maxLength={24}
+              placeholder="seconds"
+              defaultValue={selected?.unit || (example ? "seconds" : "")}
+            />
+          </label>
+          {!selected && (
+            <label className="block">
+              Which result is better?
+              <select
+                className={input}
+                value={lower ? "lower" : "higher"}
+                onChange={(e) => setLower(e.target.value === "lower")}
+              >
+                <option value="higher">
+                  Higher (longer flight, more points)
+                </option>
+                <option value="lower">
+                  Lower (faster finish, fewer errors)
+                </option>
+              </select>
+            </label>
+          )}
+          <h3 className={title}>
+            {selected ? "Add another attempt" : "2. Record your attempt"}
+          </h3>
+          <label className="block">
+            Your result{selected && " (" + selected.unit + ")"}
+            <input
+              className={input}
+              required
+              type="number"
+              min="0"
+              step="any"
+              name="value"
+              placeholder="What did you measure?"
+              defaultValue={example ? (speed ? 75 : 12) : undefined}
+            />
+          </label>
+          <label className="block">
+            Target · {lower ? "at most" : "at least"}
+            {selected && " (" + selected.unit + ")"}
+            <input
+              className={input}
+              required
+              type="number"
+              min="0"
+              step="any"
+              name="target"
+              placeholder="What are you aiming for?"
+              defaultValue={
+                selected?.target ?? (example ? (speed ? 60 : 15) : undefined)
+              }
+            />
+          </label>
+          <label className="block">
+            What did you try? (optional)
+            <input
+              className={input}
+              name="change"
+              maxLength={200}
+              placeholder={selected ? "Adjusted wing angle" : "First attempt"}
+              defaultValue={example ? "First attempt" : ""}
+            />
+          </label>
+          <label className="block">
             Date
             <input
               className={input}
@@ -692,137 +859,82 @@ function Trials() {
               max={day()}
             />
           </label>
-          <label>
-            Unit
-            <input
+          <label className="block">
+            Notes (optional)
+            <textarea
               className={input}
-              name="unit"
-              required
-              maxLength={24}
-              placeholder="seconds"
-              defaultValue={selected?.unit}
+              name="notes"
+              maxLength={1500}
+              placeholder="What would you change next time?"
             />
           </label>
-          <label>
-            Result
-            <input
-              className={input}
-              required
-              name="value"
-              type="number"
-              min="0"
-              step="any"
-            />
-          </label>
-          <label>
-            Target
-            <input
-              className={input}
-              required
-              name="target"
-              type="number"
-              min="0"
-              step="any"
-              defaultValue={selected?.target}
-            />
-          </label>
-        </div>
-        <label className="block">
-          Aim for
-          <select
-            name="direction"
-            className={input}
-            defaultValue={selected?.lower ? "lower" : "higher"}
-          >
-            <option value="higher">Higher values</option>
-            <option value="lower">Lower values</option>
-          </select>
-        </label>
-        <label className="block">
-          Observations (optional)
-          <textarea
-            className={input}
-            name="notes"
-            maxLength={1500}
-            placeholder="Conditions, penalties, what to try next…"
-          />
-        </label>
-        {error && <p role="alert">{error}</p>}
-        <button className={button}>Save trial</button>
-      </form>
-      <section className={card}>
-        <h2 className={title}>Trial history</h2>
-        {!selected ? (
-          <p className={hint}>
-            Save a run to compare results with the same project, unit and
-            direction.
-          </p>
-        ) : (
-          <>
-            <select
-              aria-label="Trial series"
-              className={input}
-              value={rows[0].id}
-              onChange={(e) => setId(e.target.value)}
-            >
-              {data.trials
-                .filter((t) => trialSeries(data.trials, t)[0] === t)
-                .map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.topic} · {t.unit} · {t.lower ? "lower" : "higher"}
-                  </option>
-                ))}
-            </select>
-            <p className="text-lg">
-              Best{" "}
-              <strong className="text-primary">
-                {best} {selected.unit}
-              </strong>{" "}
-              · Average{" "}
-              {Number(
-                (rows.reduce((s, x) => s + x.value, 0) / rows.length).toFixed(
-                  2,
-                ),
-              )}
+          {error && <p role="alert">{error}</p>}
+          <button className={button}>Save trial</button>
+        </form>
+        <section className={card}>
+          <h2 className={title}>
+            Results {selected && "· " + rows.length + " saved"}
+          </h2>
+          {!selected || !best ? (
+            <p className={hint}>
+              Save your first trial to see how close you are to your target.
+              Keep the same activity selected to compare future attempts.
             </p>
-            {rows.map((t) => (
-              <details
-                key={t.id}
-                className="rounded-xl border border-border p-3"
-              >
-                <summary className="cursor-pointer">
-                  <strong>{t.change}</strong> · {t.value} {t.unit}
-                  <span className="block text-xs text-muted-foreground">
-                    {t.date} · Target {t.lower ? "≤" : "≥"} {t.target} ·{" "}
-                    {(t.lower ? t.value <= t.target : t.value >= t.target)
-                      ? "Met"
-                      : "Below goal"}
-                  </span>
-                  <span className="mt-2 block h-2 rounded-full bg-secondary">
-                    <span
-                      className="block h-full rounded-full bg-primary"
-                      style={{ width: (t.value / max) * 100 + "%" }}
-                    />
-                  </span>
-                </summary>
-                <p className="my-3">{t.notes || "No observations recorded."}</p>
-                <button
-                  className={hint}
-                  onClick={() => {
-                    if (confirm("Remove this trial?"))
-                      save((d) => ({
-                        ...d,
-                        trials: d.trials.filter((x) => x.id !== t.id),
-                      }));
-                  }}
+          ) : (
+            <>
+              <p className="text-primary font-semibold">
+                Best result · {best.value} {best.unit} ({best.change})
+              </p>
+              <p>
+                Average ·{" "}
+                {Number(
+                  (rows.reduce((s, t) => s + t.value, 0) / rows.length).toFixed(
+                    2,
+                  ),
+                )}{" "}
+                {selected.unit}
+              </p>
+              <p className={hint}>
+                Most recently saved first. Open an attempt to read notes or
+                remove it.
+              </p>
+              {rows.map((t) => (
+                <details
+                  key={t.id}
+                  className="rounded-xl border border-border p-3"
                 >
-                  Remove trial
-                </button>
-              </details>
-            ))}
-          </>
-        )}
-      </section>
+                  <summary className="cursor-pointer">
+                    <strong>{t.change}</strong> · {t.value} {t.unit}
+                    <span className="block text-sm text-primary">
+                      {outcome(t)}
+                    </span>
+                    <span className={hint}>
+                      {t.date} · Target {t.lower ? "at most" : "at least"}{" "}
+                      {t.target} {t.unit}
+                    </span>
+                  </summary>
+                  <p className="my-3">{t.notes || "No notes recorded."}</p>
+                  <button
+                    className={quiet}
+                    onClick={() => {
+                      if (
+                        confirm("Remove this trial?") &&
+                        save((d) => ({
+                          ...d,
+                          trials: d.trials.filter((x) => x.id !== t.id),
+                        }))
+                      )
+                        choose(rows.find((x) => x.id !== t.id));
+                    }}
+                  >
+                    Remove trial
+                  </button>
+                </details>
+              ))}
+            </>
+          )}
+        </section>
+      </div>
     </div>
   );
 }
