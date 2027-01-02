@@ -9,7 +9,7 @@ const months =
   "january february march april may june july august september october november december".split(
     " ",
   );
-const words = (text: string) =>
+const words = (text: string): string[] =>
   text
     .toLowerCase()
     .replace(/\bclasses\b/g, "class")

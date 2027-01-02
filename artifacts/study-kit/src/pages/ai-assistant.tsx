@@ -1,6 +1,6 @@
 import {workspaceIntent} from "@/lib/workspace"
 import {openDraft,readDraft} from "@/lib/study-draft"
-import {StudyBox} from "@/components/workspace-ai"
+import {revisionRequest} from "@/lib/revision"
 import { aiFetch } from "@/lib/ai-fetch";
 import {TopicTag} from '@/components/study-tools'
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
@@ -378,7 +378,7 @@ export default function AiAssistantPage() {
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatBusy, setChatBusy] = useState(false);
   const [askPanelOpen, setAskPanelOpen] = useState(false);
-  const [assistantTab, setAssistantTab] = useState<'grade' | 'create'>(() => new URLSearchParams(window.location.search).get('tab') === 'create' ? 'create' : 'grade');
+  const [assistantTab, setAssistantTab] = useState<'grade' | 'create'>(() => new URLSearchParams(window.location.search).get('tab') === 'create' || new URLSearchParams(window.location.search).has('prompt') ? 'create' : 'grade');
   const [createPrompt, setCreatePrompt] = useState(() => new URLSearchParams(window.location.search).get('prompt') || '');
   const [createBusy, setCreateBusy] = useState(false);
   const [createProgress, setCreateProgress] = useState('');
@@ -394,8 +394,19 @@ export default function AiAssistantPage() {
   const [flashcardIndex, setFlashcardIndex] = useState(0);
   const [flashcardFlipped, setFlashcardFlipped] = useState(false);
   const [quizAnswers, setQuizAnswers] = useState<Record<number, number>>({});
-  const [replaceCreationId, setReplaceCreationId] = useState('');
-  const replaceCreationIdRef = useRef('');
+  const [choosing,setChoosing]=useState(()=>{
+    const params=new URLSearchParams(window.location.search);
+    return !params.get('tab') && !params.get('gradeReportId') && !readDraft('assistant') && !params.get('prompt');
+  });
+  const [gradeReply,setGradeReply]=useState('');
+  const [revision,setRevision]=useState('');
+  const [clarifications,setClarifications]=useState<string[]>([]);
+  const chooseMode=(mode:'grade'|'create')=>{
+    setAssistantTab(mode);setChoosing(false);
+    const next=new URL(window.location.href);
+    next.searchParams.set('tab',mode);
+    window.history.replaceState({},'',next);
+  };
   const [showInteractiveCode, setShowInteractiveCode] = useState(false);
   const [interactiveSaving, setInteractiveSaving] = useState(false);
   const [sessions, setSessions] = useState<AssistantSession[]>([]);
@@ -435,10 +446,10 @@ export default function AiAssistantPage() {
   const sessionUrl = SUPABASE_URL + '/rest/v1/assistant_sessions';
   const sessionPayload = () => ({
     title: sessionTitle || (sourceName ? sourceName + ' - ' + new Date().toLocaleDateString() : 'Assistant session'),
-    type: assistantTab === 'create' ? 'create' : 'grade',
+    type: assistantTab,
     file_name: sourceName || null,
     rubric,
-    result: { ...(sessions.find(item => item.id === activeSessionId)?.result || {}), gradeResult, gradeCompletedAt, sourceText, sourceImageDataUrl, annotationContext, sourceFileId, sourceUrl, reportAssignmentName, createPrompt, generatedInteractiveHtml: null, generatedInteractiveTitle, useGradeReport, assistantTab, activeCreationId },
+    result: { ...(sessions.find(item => item.id === activeSessionId)?.result || {}), gradeResult, clarifications, gradeCompletedAt, sourceText, sourceImageDataUrl, annotationContext, sourceFileId, sourceUrl, reportAssignmentName, createPrompt, generatedInteractiveHtml: null, generatedInteractiveTitle, useGradeReport, assistantTab, activeCreationId },
     chat_messages: chatMessages,
     creations,
   });
@@ -495,7 +506,7 @@ export default function AiAssistantPage() {
     let supabaseError: any = null;
     try { rows = responseBody ? JSON.parse(responseBody) : []; } catch { supabaseError = { message: responseBody }; }
     if (!response.ok || !rows?.[0]?.id) {
-      if (!supabaseError && responseBody) supabaseError = rows?.message ? rows : { message: responseBody };
+      if (!supabaseError && responseBody) supabaseError = !Array.isArray(rows) && rows ? rows : { message: responseBody };
       setSessionSaveStatus('error');
       throw Object.assign(new Error('Could not save this Assistant session.'), { statusCode: response.status, responseBody, supabaseError });
     }
@@ -507,7 +518,9 @@ export default function AiAssistantPage() {
     return created;
   };
   const openSession = async (session: AssistantSession) => {
+    setChoosing(false);setRevision('');setGradeReply('');setClarifications(Array.isArray(session.result?.clarifications)?session.result.clarifications:[]);
     skipSessionAutosaveRef.current = activeSessionId !== session.id;
+    assistantPageRef.current?.scrollIntoView({block:'start'});
     setSessionLoading(true); setError(''); setCreateError(''); setCreateErrorDetail(''); setActiveSessionId(session.id); setSessionTitle(session.title); setAssistantTab(session.result?.assistantTab || (session.rubric && session.result?.gradeResult ? 'grade' : session.type));
     const result = session.result || {};
     setSourceName(session.file_name || ''); setSourceText(String(result.sourceText || '')); setSourceImageDataUrl(String(result.sourceImageDataUrl || ''));
@@ -520,7 +533,9 @@ export default function AiAssistantPage() {
       : result.createdKitId ? { id: 'legacy-kit-' + String(result.createdKitId), type: 'document', title: String(result.createdTitle || session.title || 'Study material'), content: { kitId: result.createdKitId }, created_at: String(session.updated_at || session.created_at) }
       : result.generatedInteractiveHtml ? { id: 'legacy-interactive-' + session.id, type: 'interactive', title: String(result.generatedInteractiveTitle || session.title || 'Interactive material'), content: sanitizeSavedInteractiveHtml(String(result.generatedInteractiveHtml)), created_at: String(session.updated_at || session.created_at) }
       : null;
-    const savedCreations = storedCreations.length ? storedCreations : legacyCreation ? [legacyCreation] : [];
+    const savedCreations = (storedCreations.length ? storedCreations : legacyCreation ? [legacyCreation] : []).map((item:AssistantCreation) =>
+      item.type==='flashcards' && item.content?.documentId && !item.content.flashcards?.some((c:any)=>c?.front||c?.question)
+        ? {...item,type:'document' as const} : item);
     setCreations(savedCreations);
     const latestCreation = savedCreations.find(item => item.id === String(result.activeCreationId || '')) || savedCreations.slice().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
     setActiveCreationId(latestCreation?.id || '');
@@ -535,13 +550,15 @@ export default function AiAssistantPage() {
     setSessionLoading(false);
   };
   const startNewSession = () => {
+    setChoosing(true);setRevision('');setAskPanelOpen(false);
+    assistantPageRef.current?.scrollIntoView({block:'start'});
     setError(''); setCreateError(''); setCreateErrorDetail('');
     if (user?.id) localStorage.removeItem('flexus-last-assistant-session-' + user.id);
-    const emptyUrl = new URL(window.location.href); emptyUrl.searchParams.delete('session'); emptyUrl.searchParams.delete('sessionId'); emptyUrl.searchParams.delete('tab'); window.history.replaceState({}, '', emptyUrl.toString());
+    window.history.replaceState({},'',window.location.pathname);
     setActiveSessionId(''); setSessionTitle(''); setSessionMenuId('');
     setSourceText(''); setSourceImageDataUrl(''); setSourceName(''); setSourceFileId(''); setSourceUrl(''); setAnnotationContext('');
-    setRubric(null); setGradeResult(null); setGradeCompletedAt(''); setReportAssignmentName(''); setChatMessages([]); setChatInput('');
-    setCreatePrompt(''); setGeneratedInteractiveHtml(''); setGeneratedInteractiveTitle(''); setCreations([]); setActiveCreationId(''); replaceCreationIdRef.current = ''; setReplaceCreationId(''); setUseGradeReport(true); setFlashcardIndex(0); setFlashcardFlipped(false); setQuizAnswers({}); setError(''); setCreateError(''); setCreateErrorDetail(''); setNotice(''); setSessionSaveStatus('');
+    setRubric(null); setGradeResult(null);setGradeReply('');setClarifications([]); setGradeCompletedAt(''); setReportAssignmentName(''); setChatMessages([]); setChatInput('');
+    setCreatePrompt(''); setGeneratedInteractiveHtml(''); setGeneratedInteractiveTitle(''); setCreations([]); setActiveCreationId(''); setUseGradeReport(true); setFlashcardIndex(0); setFlashcardFlipped(false); setQuizAnswers({}); setError(''); setCreateError(''); setCreateErrorDetail(''); setNotice(''); setSessionSaveStatus('');
     setAssistantTab('grade');
   };
   const renameSession = async (session: AssistantSession) => {
@@ -590,12 +607,12 @@ export default function AiAssistantPage() {
       const params = new URLSearchParams(window.location.search);
       const draft=readDraft("assistant")
       if(draft && !params.has("session")){
-        setAssistantTab("create");setSourceText(draft.notes);setSourceName(draft.title)
+        setChoosing(false);setAssistantTab("create");setSourceText(draft.notes);setSourceName(draft.title)
         setCreatePrompt("Make flashcards from these study notes.")
         return
       }
       const requested = params.get('session') || params.get('sessionId');
-      const lastId = requested || localStorage.getItem('flexus-last-assistant-session-' + user.id);
+      const lastId = requested;
       const last = lastId ? rows.find(item => item.id === lastId) : undefined;
       if (last && !params.get('gradeReportId')) {
         const report=window.location.hash==='#grade-result' && last.result?.gradeResult;
@@ -613,7 +630,7 @@ export default function AiAssistantPage() {
     window.history.replaceState({}, '', nextUrl.toString());
   }, [activeSessionId, assistantTab]);
   useEffect(() => {
-    if (!activeSessionId || !user?.id || sessionLoading) return;
+    if (!activeSessionId || !user?.id || sessionLoading || createBusy || busy) return;
     if (skipSessionAutosaveRef.current) { skipSessionAutosaveRef.current = false; return; }
     setSessionSaveStatus('saving');
     const timer = window.setTimeout(async () => {
@@ -625,7 +642,7 @@ export default function AiAssistantPage() {
       } catch { setSessionSaveStatus('error'); }
     }, 650);
     return () => window.clearTimeout(timer);
-  }, [activeSessionId, sessionTitle, assistantTab, activeCreationId, sourceName, sourceText, sourceImageDataUrl, annotationContext, sourceFileId, sourceUrl, rubric, gradeResult, gradeCompletedAt, reportAssignmentName, chatMessages, createPrompt, generatedInteractiveHtml, generatedInteractiveTitle, creations, useGradeReport, sessionLoading]);
+  }, [activeSessionId, sessionTitle, assistantTab, activeCreationId, sourceName, sourceText, sourceImageDataUrl, annotationContext, sourceFileId, sourceUrl, rubric, gradeResult, clarifications, gradeCompletedAt, reportAssignmentName, chatMessages, createPrompt, generatedInteractiveHtml, generatedInteractiveTitle, creations, useGradeReport, sessionLoading, createBusy, busy]);
 
   const apiRequest = async (action: string, payload: Record<string, unknown>) => {
     const requestBody = { action, ...payload };
@@ -706,9 +723,9 @@ export default function AiAssistantPage() {
     return match?.id ? fetchAnnotationContext(String(match.id)) : '';
   };
 
-  const persistCreations = async (nextCreations: AssistantCreation[]) => {
+  const persistCreations = async (nextCreations: AssistantCreation[], preferredId=activeCreationId) => {
     setCreations(nextCreations);
-    const latest = nextCreations.find(item => item.id === activeCreationId) || nextCreations.slice().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
+    const latest = nextCreations.find(item => item.id === preferredId) || nextCreations.slice().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
     setActiveCreationId(latest?.id || '');
     try {
       if (!user?.id) throw new Error('No signed-in user is available for session history.');
@@ -736,6 +753,7 @@ export default function AiAssistantPage() {
     return true;
   };
   const selectCreation = (creation: AssistantCreation) => {
+    setRevision("");
     setCreateError(''); setCreateErrorDetail(''); setActiveCreationId(creation.id);
     setFlashcardIndex(0); setFlashcardFlipped(false); setQuizAnswers({});
     setGeneratedInteractiveHtml(creation.type === 'interactive' ? sanitizeSavedInteractiveHtml(String(creation.content || '')) : '');
@@ -753,28 +771,42 @@ export default function AiAssistantPage() {
     if (creation.type === 'interactive') { setGeneratedInteractiveHtml(''); setGeneratedInteractiveTitle(''); }
   };
   const saveCreation = async (creation: AssistantCreation) => {
-    const replacementId = replaceCreationIdRef.current || replaceCreationId;
-    const next = replacementId
-      ? creations.map(item => item.id === replacementId ? { ...creation, id: replacementId } : item)
-      : [...creations, creation];
-    const saved = await persistCreations(next);
-    replaceCreationIdRef.current = '';
-    setReplaceCreationId('');
+    const saved = await persistCreations([...creations, creation],creation.id);
+    setRevision('');
+    setGradeReply('');
+    requestAnimationFrame(()=>window.document.getElementById('assistant-results')?.scrollIntoView({block:'start'}));
     return saved;
   };
-  const regenerateCreation = (creation: AssistantCreation) => {
-    const prompt = creation.type === 'flashcards' ? 'Regenerate flashcards focused on the same learning gaps.' : creation.type === 'quiz' ? 'Regenerate a practice quiz focused on the same learning gaps.' : creation.type === 'plan' ? 'Regenerate a study plan to practice these topics.' : creation.type === 'interactive' ? 'Regenerate this interactive study activity.' : 'Regenerate this study document.';
-    replaceCreationIdRef.current = creation.id;
-    setReplaceCreationId(creation.id);
-    setCreatePrompt(prompt);
-    void createStudyMaterial(prompt);
+  const revise = async (creation:AssistantCreation, change:string) => {
+    if (!change.trim() || createBusy) return;
+    setCreateBusy(true); setCreateProgress('Reading the current version…'); setCreateError(''); setCreateErrorDetail('');
+    try {
+      let original = creation.content;
+      const id=original?.documentId||original?.document_id;
+      if(creation.type==='document' && id){
+        const response=await authenticatedFetch(SUPABASE_URL+'/rest/v1/documents?select=content&id=eq.'+encodeURIComponent(id),{headers:{apikey:SUPABASE_ANON_KEY}});
+        const rows=await response.json();
+        if(!response.ok||!rows?.[0]?.content)throw Error('Could not load the original document from Files.');
+        original=flattenDocument(rows[0].content);
+      }
+      const edit=revisionRequest(creation.type,original,change);
+      await createStudyMaterial(edit.instruction,{type:creation.type,source:edit.source});
+    }catch(e){
+      setCreateError(e instanceof Error?e.message:'Could not load the original material.');
+    }finally{setCreateBusy(false);setCreateProgress('')}
   };
-  const beginNewCreation = () => { replaceCreationIdRef.current = ''; setReplaceCreationId(''); setActiveCreationId(''); setCreatePrompt(''); setGeneratedInteractiveHtml(''); setGeneratedInteractiveTitle(''); setCreateError(''); setCreateErrorDetail(''); setCreateProgress(''); };
+  const beginNewCreation = () => { setRevision(""); setActiveCreationId(''); setCreatePrompt(''); setGeneratedInteractiveHtml(''); setGeneratedInteractiveTitle(''); setCreateError(''); setCreateErrorDetail(''); setCreateProgress(''); };
   const activeCreation = creations.find(item => item.id === activeCreationId) || null;
   const repairCreationType = (creation: AssistantCreation, type: AssistantCreation['type'], content: any) => {
     if (creation.type === type) return;
     void persistCreations(creations.map(item => item.id === creation.id ? { ...item, type, content } : item));
   };
+  // Keep the selected card or quiz answer in place while the edit field changes.
+  const preview = useMemo(() => activeCreation ? (
+    <SavedCreationPreview key={activeCreation.id} creation={activeCreation}
+      onRepairType={(type, content) => repairCreationType(activeCreation, type, content)} />
+  ) : null, [activeCreation,activeSessionId,creations]);
+
   const openCreation = (creation: AssistantCreation) => {
     const content = creation.content && typeof creation.content === 'object' ? creation.content : {};
     if (content.documentId || content.document_id) window.location.assign('/document/' + encodeURIComponent(String(content.documentId || content.document_id)));
@@ -834,7 +866,7 @@ export default function AiAssistantPage() {
       setSourceUrl(item.file ? '/files?fileId=' + encodeURIComponent(item.file.id) : item.document ? '/document/' + item.document.id : '');
       setReportAssignmentName('');
       setRubric(null);
-      setGradeResult(null);
+      setGradeResult(null);setGradeReply('');setClarifications([]);
       setGradeCompletedAt('');
       setLibraryOpen(false);
       setNotice('');
@@ -867,7 +899,7 @@ export default function AiAssistantPage() {
       setReportAssignmentName('');
       setAnnotationContext(await findLaptopFileAnnotations(file.name));
       setRubric(null);
-      setGradeResult(null);
+      setGradeResult(null);setGradeReply('');setClarifications([]);
       setGradeCompletedAt('');
       setNotice('');
     } catch (e) {
@@ -882,7 +914,7 @@ export default function AiAssistantPage() {
     setBusy(true);
     setError('');
     setNotice('');
-    setGradeResult(null);
+    setGradeResult(null);setGradeReply('');setClarifications([]);
     try {
       const data = await apiRequest('rubric', {
         content: sourceImageDataUrl ? '[Image attachment: ' + sourceName + ']' : contentWithAnnotations(),
@@ -903,16 +935,25 @@ export default function AiAssistantPage() {
     }
   };
 
-  const gradeThis = async () => {
+  const gradeThis = async (clarification="") => {
     if (!rubric || (!sourceText.trim() && !sourceImageDataUrl)) return;
     setBusy(true);
     setError('');
     setNotice('');
     try {
-      const data = await apiRequest('grade', { content: sourceImageDataUrl ? '[Image attachment: ' + sourceName + ']' : contentWithAnnotations(), ...(sourceImageDataUrl ? { imageDataUrl: sourceImageDataUrl } : {}), fileName: sourceName, rubric, profile: { age: user?.age ?? null, grade: user?.grade || 'Not provided' } });
+      const notes=clarification?[...clarifications,clarification].slice(-5):clarifications;
+      const data = await apiRequest('grade', { clarifications:notes, previousFeedback:clarification?gradeResult?.summary:undefined, content: sourceImageDataUrl ? '[Image attachment: ' + sourceName + ']' : contentWithAnnotations(), ...(sourceImageDataUrl ? { imageDataUrl: sourceImageDataUrl } : {}), fileName: sourceName, rubric, profile: { age: user?.age ?? null, grade: user?.grade || 'Not provided' } });
+      if (!Number.isFinite(data?.result?.score) || !Array.isArray(data.result.categories)) throw Error('Could not read this grade. Please try again.');
+      const gradedAt = new Date().toISOString();
       setGradeResult(data.result as GradeResult);
-      setGradeCompletedAt(new Date().toISOString());
-      setNotice('Grading is complete. Review the score and feedback below.');
+      setClarifications(notes);
+      setGradeReply('');
+      setGradeCompletedAt(gradedAt);
+      if (clarification && !activeSessionId) {
+        await createAssistantSession('grade',sourceName || 'Rechecked assignment',{result:{gradeResult:data.result,clarifications:notes,gradeCompletedAt:gradedAt}});
+      }
+      requestAnimationFrame(()=>window.document.getElementById('grade-result')?.scrollIntoView({block:'start'}));
+      setNotice(clarification?'Rechecked the original assignment against the rubric. Previous score: '+gradeResult?.score+'%.':'Grading is complete. Review the score and feedback below.');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not grade this file.');
     } finally {
@@ -944,7 +985,7 @@ export default function AiAssistantPage() {
     setCreateProgress('');
   };
 
-  const createStudyMaterial = async (promptOverride?: string) => {
+  const createStudyMaterial = async (promptOverride?: string, edit?:{type:AssistantCreation["type"];source:string}) => {
     const instruction = (promptOverride ?? createPrompt).trim();
     const material = sourceText.trim();
     if (!instruction && !material && !sourceImageDataUrl) { setCreateError('Describe what you want to create or attach a source file.'); return; }
@@ -953,19 +994,19 @@ export default function AiAssistantPage() {
       age: Number.isInteger(Number(user.age)) && Number(user.age) > 0 ? Number(user.age) : 13,
       grade: String(user.grade || '').trim() || 'Middle school',
     };
-    const gradeContext = useGradeReport && rubric && gradeResult ? { rubric, score: gradeResult.score, grade: gradeResult.grade, summary: gradeResult.summary, categories: gradeResult.categories, strengths: gradeResult.strengths, nextSteps: gradeResult.nextSteps, targetedHints: gradeResult.targetedHints || [], weakCategories: gradeResult.categories.filter(category => { const ratio = category.maxScore > 0 ? category.score / category.maxScore : 1; return ratio < 0.6 || /fail|needs improvement|below expectations/i.test(String(category.status || '')); }).map(category => category.name) } : null;
+    const gradeContext = (assistantTab==="grade"||useGradeReport) && gradeResult ? { rubric, score: gradeResult.score, grade: gradeResult.grade, summary: gradeResult.summary, categories: gradeResult.categories, strengths: gradeResult.strengths, nextSteps: gradeResult.nextSteps, targetedHints: gradeResult.targetedHints || [], weakCategories: (gradeResult.categories||[]).filter(category => { const ratio = category.maxScore > 0 ? category.score / category.maxScore : 1; return ratio < 0.6 || /fail|needs improvement|below expectations/i.test(String(category.status || '')); }).map(category => category.name) } : null;
     const gradePromptContext = gradeContext ? '\n\nGRADE REPORT CONTEXT (use this to target learning):\n' + JSON.stringify(gradeContext).slice(0, 14000) + '\nFocus on the student\'s mistakes and weak categories, use feedback and hints to address specific gaps, and calibrate tone and difficulty to the student\'s age and school grade.' : '';
-    const requestText = [instruction, material ? '\n\nSOURCE MATERIAL:\n' + contentWithAnnotations() : '', gradePromptContext].filter(Boolean).join('');
+    const requestText = [edit ? "ORIGINAL TO REVISE:\n"+edit.source : "",material ? "SOURCE MATERIAL:\n"+contentWithAnnotations() : "",gradePromptContext,gradeContext && clarifications.length ? "Clarifications from the student: "+JSON.stringify(clarifications):""].filter(Boolean).join("\n\n");
     const combined = requestText.slice(0, 48000);
     const lower = instruction.toLowerCase();
     const explicitKind = /\b(flash ?cards?|study cards?)\b/.test(lower) ? 'flashcards' : /\b(quiz(?:zes)?|practice tests?|multiple[- ]choice)\b/.test(lower) ? 'quiz' : /\b(study plans?|review plans?|revision plans?|\d+\s*[- ]?day plans?)\b/.test(lower) ? 'studyPlan' : null;
     const interactiveRequest = /\b(interactive|game|simulator|simulation|calculator|drag[- ]and[- ]drop|clickable)\b/.test(lower);
-    const kind = explicitKind || (interactiveRequest ? 'interactive' : 'document');
+    const kind = edit ? (edit.type==='plan'?'studyPlan':edit.type) : explicitKind || (interactiveRequest ? 'interactive' : 'document');
     setCreateBusy(true); setCreateProgress('Preparing your study material…'); setCreateError(''); setCreateErrorDetail(''); setNotice('');
     try {
       if (kind === 'interactive') {
         setCreateProgress('Building your interactive activity…');
-        const response = await aiFetch('/api/generate-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction, source: combined, sourceName, sourceFileId, sourceUrl, imageDataUrl: sourceImageDataUrl || undefined, profile: generationProfile, gradeReport: gradeContext }) });
+        const response = await aiFetch('/api/generate-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ materialType:kind, instruction, source: combined, sourceName, sourceFileId, sourceUrl, imageDataUrl: sourceImageDataUrl || undefined, profile: generationProfile, gradeReport: gradeContext }) });
         const responseBody = await response.text().catch(() => '');
         let payload: any = null;
         try { payload = responseBody ? JSON.parse(responseBody) : null; } catch { payload = null; }
@@ -1048,13 +1089,13 @@ export default function AiAssistantPage() {
         return;
       }
       setCreateProgress('Writing and checking your document…');
-      const response = await aiFetch('/api/generate-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction: instruction || 'Create a clear study guide from the supplied source material.', source: combined, sourceName, sourceFileId, sourceUrl, imageDataUrl: sourceImageDataUrl || undefined, profile: generationProfile, gradeReport: gradeContext }) });
+      const response = await aiFetch('/api/generate-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ materialType:kind, instruction: instruction || 'Create a clear study guide from the supplied source material.', source: combined, sourceName, sourceFileId, sourceUrl, imageDataUrl: sourceImageDataUrl || undefined, profile: generationProfile, gradeReport: gradeContext }) });
       const responseBody = await response.text().catch(() => '');
         let payload: any = null;
         try { payload = responseBody ? JSON.parse(responseBody) : null; } catch { payload = null; }
       if (!response.ok) throw Object.assign(new Error(response.status === 429 ? payload?.error || 'AI is busy.' : 'Generation failed. Please try again.'), { statusCode: response.status, responseBody, validationReason: payload?.validationReason || payload?.error || 'Generation endpoint returned an unsuccessful response.' });
       await saveGeneratedDocument(payload, instruction);
-    } catch (generationError) { const failure = generationError as Error & { statusCode?: number; finishReason?: string; validationReason?: string }; const detail = failure.validationReason || failure.message || 'Unknown generation error'; console.error('[Flexus] Study material generation failed', { statusCode: failure.statusCode ?? null, responseBody: (failure as any).responseBody ?? null, supabaseError: (failure as any).supabaseError ?? null, groqFinishReason: failure.finishReason ?? null, validationReason: failure.validationReason ?? detail, cause: generationError }); setCreateError('Generation failed. Please try again.'); setCreateErrorDetail(detail.slice(0, 240)); setCreateProgress(''); }
+    } catch (generationError) { const failure = generationError as Error & { statusCode?: number; finishReason?: string; validationReason?: string }; const detail = failure.validationReason || failure.message || 'Unknown generation error'; console.error('[Flexus] Study material generation failed', { statusCode: failure.statusCode ?? null, responseBody: (failure as any).responseBody ?? null, supabaseError: (failure as any).supabaseError ?? null, groqFinishReason: failure.finishReason ?? null, validationReason: failure.validationReason ?? detail, cause: generationError }); setCreateError(failure.statusCode===429?failure.message:'Generation failed. Please try again.'); setCreateErrorDetail(detail.slice(0, 240)); setCreateProgress(''); }
     finally { setCreateBusy(false); }
   };
   const saveInteractiveMaterial = async () => {
@@ -1209,11 +1250,11 @@ export default function AiAssistantPage() {
 
   return (
     <main ref={assistantPageRef} className={`workspace-main mx-auto flex min-h-dvh w-full max-w-7xl flex-col px-4 py-5 md:px-8 ${isFullscreen ? 'fixed inset-0 z-[100] h-dvh max-w-none overflow-y-auto bg-background' : ''}`}>
-      <header className="mb-6 flex items-center justify-between gap-4">
+      <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div>
           <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">Flexus workspace</p>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight">AI Assistant</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Build a rubric, grade your work, and get targeted hints.</p>
+          <p className="mt-1 text-sm text-muted-foreground">Create study materials or get feedback on your work.</p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <button type="button" onClick={() => setAskPanelOpen(open => !open)} aria-expanded={askPanelOpen} className="focus-ring inline-flex h-9 items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm font-medium hover:bg-secondary">
@@ -1227,28 +1268,42 @@ export default function AiAssistantPage() {
       {(!user?.age || !user?.grade) && <div className="mb-4 rounded-lg border border-border bg-secondary/40 px-4 py-3 text-sm text-muted-foreground">Set your age and grade in Settings so rubrics and feedback can be calibrated to your level.{' '}<Link href="/settings" className="font-medium text-foreground underline underline-offset-4 hover:opacity-80">Go to Settings</Link></div>}
 
       <div className={`grid flex-1 items-start gap-5 ${askPanelOpen ? 'lg:grid-cols-[250px_minmax(0,1fr)_minmax(300px,360px)]' : 'lg:grid-cols-[250px_minmax(0,1fr)]'}`}>
-        <aside className="sticky top-4 max-h-[calc(100dvh-2rem)] min-h-[320px] overflow-y-auto rounded-xl border border-border bg-card p-3">
-          <button type="button" onClick={startNewSession} className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-foreground"><Plus size={15}/> New session</button>
+        <aside className="order-last max-h-72 lg:order-first lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:min-h-[320px] overflow-y-auto rounded-xl border border-border bg-card p-3">
+          <button disabled={busy||createBusy||chatBusy} type="button" onClick={startNewSession} className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-foreground"><Plus size={15}/> New session</button>
           <div className="mt-4 flex items-center justify-between px-1"><h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">History</h2><span className="text-[10px] text-muted-foreground">{sessions.length}</span></div>
           <div className="mt-2 space-y-1">{sessions.map(session => <div key={session.id} className={`relative rounded-lg ${activeSessionId === session.id ? 'bg-secondary' : 'hover:bg-secondary/70'}`}>
-            <button type="button" onClick={() => void openSession(session)} className="w-full min-w-0 px-3 py-2.5 pr-9 text-left"><span className="block truncate text-xs font-medium">{session.title}</span><span className="mt-1 flex items-center gap-2 text-[10px] text-muted-foreground"><span className="rounded border border-border px-1.5 py-0.5">{session.rubric && session.result?.gradeResult && (session.creations?.length || session.result?.createdDocumentId || session.result?.createdKitId || session.result?.generatedInteractiveHtml) ? 'Grade + Create' : session.type === 'grade' ? 'Grade' : 'Create'}</span>{session.type === 'grade' && typeof session.result?.gradeResult?.score === 'number' ? <span>{session.result.gradeResult.score}%</span> : null}<span>{new Date(session.updated_at).toLocaleDateString()}</span></span></button>
-            <button type="button" onClick={() => setSessionMenuId(sessionMenuId === session.id ? '' : session.id)} aria-label="Session options" className="absolute right-1 top-2 rounded-md p-1.5 text-muted-foreground hover:bg-background"><MoreHorizontal size={15}/></button>
-            {sessionMenuId === session.id && <div className="absolute right-2 top-9 z-30 w-40 rounded-lg border border-border bg-card p-1 shadow-xl"><button type="button" onClick={() => void renameSession(session)} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><Pencil size={13}/> Rename</button>{session.rubric && session.result?.gradeResult && <button type="button" onClick={() => void addSessionToFiles(session)} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><FileText size={13}/> Add Grade Report to Files</button>}{session.result?.createdDocumentId && <button type="button" onClick={() => window.location.assign('/document/' + encodeURIComponent(String(session.result.createdDocumentId)))} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><FileText size={13}/> Open study material</button>}{session.result?.createdKitId && <button type="button" onClick={() => window.location.assign('/kit/' + encodeURIComponent(String(session.result.createdKitId)))} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><FileText size={13}/> Open study material</button>}<button type="button" onClick={() => void deleteSession(session)} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs text-red-300 hover:bg-secondary"><Trash2 size={13}/> Delete</button></div>}
+            <button disabled={busy||createBusy||chatBusy} type="button" onClick={() => void openSession(session)} className="w-full min-w-0 px-3 py-2.5 pr-9 text-left"><span className="block truncate text-xs font-medium">{session.title}</span><span className="mt-1 flex items-center gap-2 text-[10px] text-muted-foreground"><span className="rounded border border-border px-1.5 py-0.5">{session.rubric && session.result?.gradeResult && (session.creations?.length || session.result?.createdDocumentId || session.result?.createdKitId || session.result?.generatedInteractiveHtml) ? 'Grade + Create' : session.type === 'grade' ? 'Grade' : 'Create'}</span>{session.type === 'grade' && typeof session.result?.gradeResult?.score === 'number' ? <span>{session.result.gradeResult.score}%</span> : null}<span>{new Date(session.updated_at).toLocaleDateString()}</span></span></button>
+            <button disabled={busy||createBusy||chatBusy} type="button" onClick={() => setSessionMenuId(sessionMenuId === session.id ? '' : session.id)} aria-label="Session options" className="absolute right-1 top-2 rounded-md p-1.5 text-muted-foreground hover:bg-background"><MoreHorizontal size={15}/></button>
+            {sessionMenuId === session.id && <div className="absolute right-2 top-9 z-30 w-40 rounded-lg border border-border bg-card p-1 shadow-xl"><button type="button" onClick={() => void renameSession(session)} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><Pencil size={13}/> Rename</button>{session.rubric && session.result?.gradeResult && <button type="button" onClick={() => void addSessionToFiles(session)} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><FileText size={13}/> Add Grade Report to Files</button>}{session.result?.createdDocumentId && <button type="button" onClick={() => window.location.assign('/document/' + encodeURIComponent(String(session.result?.createdDocumentId)))} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><FileText size={13}/> Open study material</button>}{session.result?.createdKitId && <button type="button" onClick={() => window.location.assign('/kit/' + encodeURIComponent(String(session.result?.createdKitId)))} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs hover:bg-secondary"><FileText size={13}/> Open study material</button>}<button type="button" onClick={() => void deleteSession(session)} className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-xs text-red-300 hover:bg-secondary"><Trash2 size={13}/> Delete</button></div>}
           </div>)}{!sessions.length && <p className="px-2 py-4 text-xs leading-5 text-muted-foreground">Your saved Assistant sessions will appear here.</p>}</div>
         </aside>
         <section className="min-w-0 space-y-5">
-          <div className="flex flex-wrap items-center gap-2 border-b border-border pb-2">
-            <a className="order-last ml-auto rounded-full bg-primary/10 px-3 py-2 text-xs font-medium text-primary" href="/practice">Timed practice ↗</a>
-            <button type="button" onClick={() => { setCreateError(''); setCreateErrorDetail(''); setAssistantTab('grade'); }} aria-pressed={assistantTab === 'grade'} className={assistantTab === 'grade' ? 'rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground' : 'rounded-lg px-4 py-2 text-sm font-semibold text-muted-foreground hover:bg-secondary'}>Grade</button>
-            <button type="button" onClick={() => { setCreateError(''); setCreateErrorDetail(''); setAssistantTab('create'); }} aria-pressed={assistantTab === 'create'} className={assistantTab === 'create' ? 'rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground' : 'rounded-lg px-4 py-2 text-sm font-semibold text-muted-foreground hover:bg-secondary'}>Create</button>
+          {choosing ? <section aria-labelledby="choose-work" className="rounded-2xl border border-border bg-card p-5 sm:p-7">
+            <h2 id="choose-work" className="text-xl font-semibold">What would you like to do?</h2>
+            <div className="mt-5 grid gap-4 sm:grid-cols-2">
+              <button type="button" onClick={()=>chooseMode('create')} className="rounded-2xl border border-border bg-background p-5 text-left hover:border-primary focus-visible:ring-2 focus-visible:ring-primary">
+                <Pencil size={22} className="mb-4 text-primary"/>
+                <span className="block text-lg font-semibold">Create</span>
+                <span className="mt-2 block text-sm leading-6 text-muted-foreground">Make flashcards, quizzes, study plans or notes. Tell Flexus what to change after you see the result.</span>
+              </button>
+              <button type="button" onClick={()=>chooseMode('grade')} className="rounded-2xl border border-border bg-background p-5 text-left hover:border-primary focus-visible:ring-2 focus-visible:ring-primary">
+                <FileText size={22} className="mb-4 text-primary"/>
+                <span className="block text-lg font-semibold">Grade</span>
+                <span className="mt-2 block text-sm leading-6 text-muted-foreground">Get feedback on an assignment. Clarify a misunderstanding or turn feedback into practice.</span>
+              </button>
+            </div>
+          </section> : <>
+          <div className="flex items-center justify-between gap-2">
+            <button type="button" disabled={busy||createBusy||chatBusy} onClick={startNewSession} className="text-sm font-medium text-primary">← Choose a new activity</button>
+            <a href="/practice" className="text-xs text-muted-foreground">Timed practice ↗</a>
           </div>
           {assistantTab === 'create' ? (
             <section className="rounded-xl border border-border bg-card p-5">
               <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-semibold">Create Study Material</h2><p className="mt-1 text-sm text-muted-foreground">Describe what you want to make, paste notes, or attach a source file.</p>
-                {(!(Number.isInteger(Number(user?.age)) && Number(user?.age) > 0) || !String(user?.grade || '').trim()) && <p className="mt-2 text-xs text-muted-foreground">Set your age and grade in Settings so the AI can match your level.</p>}</div><button type="button" onClick={beginNewCreation} className="rounded-lg border border-border px-3 py-2 text-xs font-medium hover:bg-secondary">New</button></div>
+                {(!(Number.isInteger(Number(user?.age)) && Number(user?.age) > 0) || !String(user?.grade || '').trim()) && <p className="mt-2 text-xs text-muted-foreground">Set your age and grade in Settings so the AI can match your level.</p>}</div><button type="button" disabled={createBusy} onClick={beginNewCreation} className="rounded-lg border border-border px-3 py-2 text-xs font-medium hover:bg-secondary">New</button></div>
               {rubric && gradeResult && <div className="mt-4 rounded-lg border border-border bg-secondary/30 p-3"><label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={useGradeReport} onChange={event => setUseGradeReport(event.target.checked)} className="h-4 w-4 accent-primary"/>Use my grade report</label>{useGradeReport && <div className="mt-3 flex flex-wrap gap-2"><button type="button" onClick={() => { const p='Make flashcards on what I missed in my graded assignment.'; setCreatePrompt(p); void createStudyMaterial(p); }} className="rounded-full border border-border px-3 py-1.5 text-xs hover:bg-secondary">Flashcards on what I missed</button><button type="button" onClick={() => { const p='Create a practice quiz on my weakest categories from the grade report.'; setCreatePrompt(p); void createStudyMaterial(p); }} className="rounded-full border border-border px-3 py-1.5 text-xs hover:bg-secondary">Practice quiz on my weakest categories</button><button type="button" onClick={() => { const p='Create a study plan to improve my score based on my grade report.'; setCreatePrompt(p); void createStudyMaterial(p); }} className="rounded-full border border-border px-3 py-1.5 text-xs hover:bg-secondary">Study plan to improve my score</button></div>}</div>}
               <input ref={fileInputRef} type="file" accept=".pdf,.docx,.pptx,.xlsx,.txt,.md,.json,.csv,.png,.jpg,.jpeg" className="hidden" onChange={chooseUpload} />
-              <textarea value={createPrompt} onChange={event => setCreatePrompt(event.target.value)} rows={9} disabled={createBusy} placeholder="For example: Make a study guide on photosynthesis, create a checklist for my history project, or make 15 flashcards about fractions." className="focus-ring mt-4 w-full resize-y rounded-lg border border-input bg-background px-4 py-3 text-sm leading-6 outline-none placeholder:text-muted-foreground disabled:opacity-60" />
+              <textarea value={createPrompt} onChange={event => setCreatePrompt(event.target.value)} rows={5} disabled={createBusy} placeholder="For example: Make a study guide on photosynthesis, create a checklist for my history project, or make 15 flashcards about fractions." className="focus-ring mt-4 w-full resize-y rounded-lg border border-input bg-background px-4 py-3 text-sm leading-6 outline-none placeholder:text-muted-foreground disabled:opacity-60" />
               <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <button type="button" onClick={() => { void loadLibrary(); }} disabled={createBusy || busy || loadingLibrary} className="focus-ring inline-flex h-9 items-center gap-2 rounded-lg border border-border px-3 text-sm hover:bg-secondary"><FolderOpen size={15}/> Choose from Files</button>
@@ -1259,29 +1314,6 @@ export default function AiAssistantPage() {
                 </div>
                 <button type="button" onClick={() => void createStudyMaterial()} disabled={createBusy || (!createPrompt.trim() && !sourceText.trim() && !sourceImageDataUrl)} className="focus-ring inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-5 text-sm font-semibold text-primary-foreground disabled:opacity-50">{createBusy ? <Loader2 size={15} className="animate-spin"/> : <FileText size={15}/>} {createBusy ? 'Generating…' : 'Generate'}</button>
               </div>
-              {createBusy && <div className="interactive-generation-status mt-4 space-y-2" role="status"><p className="text-sm text-muted-foreground">{createProgress}</p><div className="h-1.5 overflow-hidden rounded-full bg-secondary"><div className="interactive-progress-fill h-full w-2/3 animate-pulse rounded-full bg-primary"/></div></div>}
-              {createError && <div role="alert" className="mt-3 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"><p>{createError}</p>{createErrorDetail && <p className="mt-1 text-xs opacity-80">{createErrorDetail}</p>}</div>}
-              {creations.length > 0 && <div className="mt-5 rounded-lg border border-border bg-background p-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <label className="text-xs font-semibold text-muted-foreground" htmlFor="assistant-creation-select">Saved creations</label>
-                  <select id="assistant-creation-select" value={activeCreationId} onChange={event => { const item = creations.find(entry => entry.id === event.target.value); if (item) selectCreation(item); }} className="min-w-0 flex-1 rounded-md border border-input bg-card px-2 py-2 text-xs">
-                    {creations.slice().sort((a,b) => String(b.created_at).localeCompare(String(a.created_at))).map(item => <option key={item.id} value={item.id}>{item.title} · {item.type} · {new Date(item.created_at).toLocaleString()}</option>)}
-                  </select>
-                  {activeCreation && <><button type="button" onClick={() => regenerateCreation(activeCreation)} className="rounded-md border border-border px-2.5 py-2 text-xs hover:bg-secondary">Regenerate</button><button type="button" onClick={() => void renameCreation(activeCreation)} className="rounded-md border border-border px-2.5 py-2 text-xs hover:bg-secondary">Rename</button><button type="button" onClick={() => void deleteCreation(activeCreation)} className="rounded-md border border-border px-2.5 py-2 text-xs text-destructive hover:bg-secondary">Delete</button></>}
-                </div>
-                {activeCreation ? <div className="mt-4 space-y-3">
-                  <div className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
-                    <button type="button" onClick={() => openCreation(activeCreation)} className="rounded-md border border-border px-2.5 py-2 text-xs hover:bg-secondary">{activeCreation.content?.documentId || activeCreation.content?.document_id ? 'Open in editor' : 'Open in Files'}</button>
-                    <button type="button" onClick={() => regenerateCreation(activeCreation)} className="rounded-md border border-border px-2.5 py-2 text-xs hover:bg-secondary">Regenerate</button>
-                    <button type="button" onClick={() => void renameCreation(activeCreation)} className="rounded-md border border-border px-2.5 py-2 text-xs hover:bg-secondary">Rename</button>
-                    <button type="button" onClick={() => void deleteCreation(activeCreation)} className="rounded-md border border-border px-2.5 py-2 text-xs text-destructive hover:bg-secondary">Delete</button>
-                  </div>
-                  <SavedCreationPreview key={activeCreation.id} creation={activeCreation} onRepairType={(type, content) => repairCreationType(activeCreation, type, content)} />
-                </div> : <p className="mt-3 text-sm text-muted-foreground">Select a saved creation or click New to make another.</p>}
-              </div>}
-              {creations.length === 0 && <p className="mt-4 text-sm text-muted-foreground">Your saved creations will appear here after you generate study material.</p>}
-              {createBusy && <div className="interactive-generation-status mt-4 space-y-2" role="status"><p className="text-sm text-muted-foreground">{createProgress}</p><div className="h-1.5 overflow-hidden rounded-full bg-secondary"><div className="interactive-progress-fill h-full w-2/3 animate-pulse rounded-full bg-primary"/></div></div>}
-              
               <p className="mt-4 text-xs text-muted-foreground">Difficulty and wording are calibrated to your profile: age {user?.age ?? 'not set'}, grade {user?.grade || 'not set'}.</p>
             </section>
           ) : (
@@ -1304,7 +1336,7 @@ export default function AiAssistantPage() {
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
-                  <button type="button" onClick={() => { setSourceText(''); setSourceImageDataUrl(''); setSourceName(''); setSourceFileId(''); setSourceUrl(''); setAnnotationContext(''); setRubric(null); setGradeResult(null); setGradeCompletedAt(''); setReportAssignmentName(''); setChatMessages([]); setNotice(''); setError(''); }} className="focus-ring inline-flex h-9 items-center gap-1.5 rounded-lg border border-border px-3 text-sm font-medium hover:bg-secondary">
+                  <button type="button" onClick={() => { setSourceText(''); setSourceImageDataUrl(''); setSourceName(''); setSourceFileId(''); setSourceUrl(''); setAnnotationContext(''); setRubric(null); setGradeResult(null);setGradeReply('');setClarifications([]); setGradeCompletedAt(''); setReportAssignmentName(''); setChatMessages([]); setNotice(''); setError(''); }} className="focus-ring inline-flex h-9 items-center gap-1.5 rounded-lg border border-border px-3 text-sm font-medium hover:bg-secondary">
                     <X size={14} /> Remove
                   </button>
                   <button type="button" onClick={() => { setLibraryOpen(true); void loadLibrary(); }} disabled={busy || loadingLibrary} className="focus-ring inline-flex h-9 items-center gap-1.5 rounded-lg border border-border px-3 text-sm font-medium hover:bg-secondary disabled:opacity-50">
@@ -1339,7 +1371,7 @@ export default function AiAssistantPage() {
                   <h2 className="text-lg font-semibold">2. Generate your rubric</h2>
                   <p className="mt-1 text-sm text-muted-foreground">Flexus creates an age- and grade-calibrated rubric from your assignment.</p>
                 </div>
-                <button type="button" onClick={() => void generateRubric()} disabled={busy} className="focus-ring inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">
+                <button type="button" onClick={() => void generateRubric()} disabled={busy||createBusy} className="focus-ring inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">
                   {busy && !gradeResult ? <Loader2 size={15} className="animate-spin" /> : null}
                   {rubric ? 'Regenerate Rubric' : 'Generate Rubric'}
                 </button>
@@ -1358,7 +1390,7 @@ export default function AiAssistantPage() {
               <ul className="mt-3 list-disc space-y-1 pl-5 text-sm leading-6">{category.criteria.map((criterion, criterionIndex) => <li key={criterionIndex}>{criterion}</li>)}</ul>
             </section>)}</div>
             <div className="mt-5 flex flex-wrap items-center gap-3">
-              <button type="button" onClick={() => void gradeThis()} disabled={busy} className="focus-ring inline-flex h-12 items-center justify-center rounded-lg bg-primary px-7 text-base font-semibold text-primary-foreground shadow-sm disabled:opacity-50">{busy ? 'Grading…' : 'Grade This'}</button>
+              <button type="button" onClick={() => void gradeThis()} disabled={busy||createBusy} className="focus-ring inline-flex h-12 items-center justify-center rounded-lg bg-primary px-7 text-base font-semibold text-primary-foreground shadow-sm disabled:opacity-50">{busy ? 'Grading…' : 'Grade This'}</button>
             </div>
           </article>}
 
@@ -1367,8 +1399,18 @@ export default function AiAssistantPage() {
             <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-4">
               <div><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Step 3 · Your grade</p><div className="mt-1 flex items-baseline gap-3"><span className="text-4xl font-semibold tabular-nums">{gradeResult.score}%</span><span className="text-2xl font-semibold text-muted-foreground">{gradeResult.grade}</span></div></div>
               <p className="max-w-xl text-sm leading-6 text-muted-foreground">{gradeResult.summary}</p>
-              <StudyBox key={activeSessionId+String(gradeCompletedAt)} compact title="Grade feedback" label="Practice weak areas" context={JSON.stringify({summary:gradeResult.summary,steps:gradeResult.nextSteps,hints:gradeResult.targetedHints})} prompt="Make a targeted mini lesson and practice questions based on this feedback. Give hints before answers."/>
             </div>
+            <section className="mt-4 w-full rounded-2xl border border-primary/20 bg-primary/5 p-4">
+              <label className="block font-semibold" htmlFor="grade-reply">Follow up on your grade</label>
+              <p className="mt-1 text-sm text-muted-foreground">Point out something Flexus missed, or describe what you want to study.</p>
+              <textarea id="grade-reply" value={gradeReply} onChange={e=>setGradeReply(e.target.value)} disabled={busy||createBusy} maxLength={1500} rows={3} placeholder="My evidence is in paragraph 3. Or try “Make 5 flashcards on my weak areas.”" className="mt-3 w-full rounded-xl border border-border bg-background p-3 text-sm"/>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button type="button" disabled={!gradeReply.trim()||busy||createBusy||!rubric||(!sourceText.trim()&&!sourceImageDataUrl)} onClick={()=>void gradeThis(gradeReply.trim())} className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50">Recheck grade</button>
+                <button type="button" disabled={!gradeReply.trim()||busy||createBusy} onClick={()=>void createStudyMaterial(gradeReply)} className="rounded-full border border-primary/40 bg-background px-4 py-2 text-sm font-semibold text-primary disabled:opacity-50">Create study material</button>
+              </div>
+              {(!rubric||(!sourceText.trim()&&!sourceImageDataUrl))&&<p className="mt-2 text-xs">Rechecking needs the original assignment and rubric. You can still create practice from the report.</p>}
+              {clarifications.length>0&&<p className="mt-2 text-sm">Last clarification · {clarifications.at(-1)}</p>}
+            </section>
             <div className="mt-5 space-y-3">{gradeResult.categories.map((category, index) => <section key={category.name + index} className="rounded-lg border border-border p-4">
               <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">{category.name}</h3><span className="text-sm font-semibold tabular-nums">{category.score}/{category.maxScore}</span></div>
               <p className="mt-2 text-sm leading-6 text-muted-foreground">{category.feedback}</p>
@@ -1388,10 +1430,38 @@ export default function AiAssistantPage() {
 
           {(busy || chatBusy) && <p className="text-sm text-muted-foreground">{busy ? 'Working on your assignment…' : 'Thinking…'}</p>}
           {error && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
-          {notice && <p role="status" className="text-xs text-muted-foreground">{notice}</p>}
-          {sessionSaveStatus && <p role="status" className={sessionSaveStatus === 'error' ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>{sessionSaveStatus === 'error' ? 'Could not save' : sessionSaveStatus === 'saving' ? 'Saving…' : 'Saved'}</p>}
           {!sourceName && !gradeResult && <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">Your grading workspace will appear here after you add an assignment.</p>}
           </>)}
+              {createBusy && <div className="interactive-generation-status mt-4 space-y-2" role="status"><p className="text-sm text-muted-foreground">{createProgress}</p><div className="h-1.5 overflow-hidden rounded-full bg-secondary"><div className="interactive-progress-fill h-full w-2/3 animate-pulse rounded-full bg-primary"/></div></div>}
+              {createError && <div role="alert" className="mt-3 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"><p>{createError}</p>{createErrorDetail && <p className="mt-1 text-xs opacity-80">{createErrorDetail}</p>}</div>}
+              {creations.length > 0 && <div id="assistant-results" className="scroll-mt-20 mt-5 rounded-2xl border border-border bg-card p-4">
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="text-sm font-semibold" htmlFor="assistant-creation-select">Saved creations</label>
+                  <select disabled={createBusy||busy} id="assistant-creation-select" value={activeCreationId} onChange={event => { const item = creations.find(entry => entry.id === event.target.value); if (item) selectCreation(item); }} className="min-w-0 flex-1 rounded-md border border-input bg-card px-2 py-2 text-xs">
+                    {creations.slice().sort((a,b) => String(b.created_at).localeCompare(String(a.created_at))).map(item => <option key={item.id} value={item.id}>{item.title} · {item.type} · {new Date(item.created_at).toLocaleString()}</option>)}
+                  </select>
+                </div>
+                {activeCreation ? <div className="mt-4 space-y-3">
+                  <div className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
+                    <button type="button" onClick={() => openCreation(activeCreation)} className="rounded-md border border-border px-2.5 py-2 text-xs hover:bg-secondary">{activeCreation.content?.documentId || activeCreation.content?.document_id ? 'Open in editor' : 'Open in Files'}</button>
+                    <button disabled={createBusy||busy} type="button" onClick={() => void revise(activeCreation,'Make a fresh version of this material with new examples.')} className="rounded-md border border-border px-2.5 py-2 text-xs hover:bg-secondary">Regenerate</button>
+                    <button disabled={createBusy||busy} type="button" onClick={() => void renameCreation(activeCreation)} className="rounded-md border border-border px-2.5 py-2 text-xs hover:bg-secondary">Rename</button>
+                    <button disabled={createBusy||busy} type="button" onClick={() => void deleteCreation(activeCreation)} className="rounded-md border border-border px-2.5 py-2 text-xs text-destructive hover:bg-secondary">Delete</button>
+                  </div>
+                  <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4">
+                    <label htmlFor="revision" className="block font-semibold">Edit with AI</label>
+                    <textarea id="revision" rows={2} maxLength={1500} value={revision} disabled={createBusy||busy} onChange={e=>setRevision(e.target.value)} className="mt-2 w-full rounded-xl border border-border bg-background p-3 text-sm" placeholder="Make this easier to understand and add examples."/>
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs text-muted-foreground">The original stays in Saved creations.</span>
+                      <button type="button" disabled={!revision.trim()||createBusy||busy} onClick={()=>void revise(activeCreation,revision)} className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50">Save edited version</button>
+                    </div>
+                  </div>
+                  {preview}
+                </div> : <p className="mt-3 text-sm text-muted-foreground">Select a saved creation or click New to make another.</p>}
+              </div>}
+          {notice && <p role="status" className="text-xs text-muted-foreground">{notice}</p>}
+          {sessionSaveStatus && <p role="status" className={sessionSaveStatus === 'error' ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>{sessionSaveStatus === 'error' ? 'Could not save' : sessionSaveStatus === 'saving' ? 'Saving…' : 'Saved'}</p>}
+          </>}
         </section>
 
         {askPanelOpen && <aside className="flex min-h-[70vh] min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card lg:sticky lg:top-4 lg:h-[calc(100dvh-2rem)] lg:min-h-[560px]">

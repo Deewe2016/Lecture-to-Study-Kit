@@ -48,9 +48,9 @@ function documentJson(value: any): any | null {
   return null;
 }
 function cardsFrom(value: any): any[] {
-  if (Array.isArray(value)) return value;
-  if (Array.isArray(value?.flashcards) && value.flashcards.length) return value.flashcards;
-  if (Array.isArray(value?.cards) && value.cards.length) return value.cards;
+  if (Array.isArray(value)) return normalizeCards(value);
+  if (Array.isArray(value?.flashcards) && value.flashcards.length) return normalizeCards(value.flashcards);
+  if (Array.isArray(value?.cards) && value.cards.length) return normalizeCards(value.cards);
   const nested = value?.kit_data || value?.content || value?.data;
   if (nested && nested !== value) return cardsFrom(nested);
   return [];
@@ -103,6 +103,16 @@ function ReadOnlyDocument({ content }: { content: any }) {
   return <div className="document-editor-workspace saved-creation-document-preview"><EditorContent editor={editor}/></div>;
 }
 
+function PreviewQuiz({questions}: Pick<React.ComponentProps<typeof QuizViewer>, 'questions'>) {
+  const [answers,setAnswers]=useState<Record<string,number>>({});
+  return <QuizViewer questions={questions} answers={answers} onAnswer={(id,index)=>setAnswers(old=>({...old,[id]:index}))}/>;
+}
+
+function PreviewPlan({days}: Pick<React.ComponentProps<typeof StudyPlanViewer>, 'days'>) {
+  const [done,setDone]=useState<string[]>([]);
+  return <StudyPlanViewer days={days} completedTasks={done} onToggleTask={task=>setDone(old=>old.includes(task)?old.filter(x=>x!==task):[...old,task])}/>;
+}
+
 function KitPreview({ kit, initialTab = 'overview' }: { kit: StoredKit; initialTab?: 'overview' | 'plan' | 'flashcards' | 'exam' }) {
   const [tab, setTab] = useState<'overview' | 'plan' | 'flashcards' | 'exam'>(initialTab);
   useEffect(() => { setTab(initialTab); }, [initialTab]);
@@ -116,9 +126,9 @@ function KitPreview({ kit, initialTab = 'overview' }: { kit: StoredKit; initialT
     <div className="flex flex-wrap gap-1 border-b border-border pb-2">{tabs.map(item => <button type="button" key={item.id} onClick={() => setTab(item.id)} className={tab === item.id ? 'rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground' : 'rounded-md px-3 py-1.5 text-xs text-muted-foreground hover:bg-secondary'}>{item.label}</button>)}</div>
     <div className="max-h-[520px] overflow-y-auto pr-1">
       {tab === 'overview' && <div className="space-y-4"><div><h3 className="text-base font-semibold">{kit.title}</h3><p className="mt-1 text-sm text-muted-foreground">{kit.overview || 'Study kit overview'}</p></div>{kit.chapters.map((chapter, index) => <section key={chapter.id || index} className="rounded-lg border border-border p-3"><h4 className="text-sm font-semibold">{chapter.title}</h4>{chapter.summary && <p className="mt-1 text-sm text-muted-foreground">{chapter.summary}</p>}{chapter.keyPoints?.length > 0 && <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">{chapter.keyPoints.map((point, i) => <li key={i}>{point}</li>)}</ul>}</section>)}</div>}
-      {tab === 'plan' && (kit.reviewPlan.length ? <StudyPlanViewer days={kit.reviewPlan}/> : <p className="text-sm text-muted-foreground">No study plan is available in this kit.</p>)}
+      {tab === 'plan' && (kit.reviewPlan.length ? <PreviewPlan days={kit.reviewPlan}/> : <p className="text-sm text-muted-foreground">No study plan is available in this kit.</p>)}
       {tab === 'flashcards' && (kit.flashcards.length ? <FlashcardViewer cards={normalizeCards(kit.flashcards)} activityRef={kit.id}/> : <p className="text-sm text-muted-foreground">No flashcards are available in this kit.</p>)}
-      {tab === 'exam' && (kit.questions.length ? <QuizViewer questions={kit.questions}/> : <p className="text-sm text-muted-foreground">No exam questions are available in this kit.</p>)}
+      {tab === 'exam' && (kit.questions.length ? <PreviewQuiz questions={kit.questions}/> : <p className="text-sm text-muted-foreground">No exam questions are available in this kit.</p>)}
     </div>
   </div>;
 }
@@ -142,7 +152,10 @@ export default function SavedCreationPreview({ creation, onRepairType }: Props) 
     setLoading(true); setFailed(false); setLoaded({});
     const load = async () => {
       const result: Loaded = {};
-      if (kitId) {
+      const embedded = (creation.type === 'flashcards' && cardsFrom(content).length)
+        || (creation.type === 'quiz' && content.questions?.length)
+        || (creation.type === 'plan' && content.reviewPlan?.length);
+      if (kitId && !embedded) {
         const id = String(kitId);
         const local = (await loadKits()).find(item => item.id === id);
         if (local) result.kit = local;
@@ -198,10 +211,10 @@ export default function SavedCreationPreview({ creation, onRepairType }: Props) 
   if (loading) return <div className="saved-creation-preview-skeleton space-y-3" aria-label="Loading saved preview"><div/><div/><div/></div>;
   if (failed) return <div className="rounded-lg border border-border bg-card p-4"><p className="text-sm text-muted-foreground">This item could not be loaded</p><button type="button" onClick={() => setRetry(value => value + 1)} className="mt-2 rounded-md border border-border px-3 py-1.5 text-xs hover:bg-secondary">Retry</button></div>;
 
-  if (kitPreview) return <div className="max-h-[560px] overflow-y-auto"><KitPreview kit={{ ...kitPreview, flashcards: kitPreview.flashcards.length ? kitPreview.flashcards : flashcards }} initialTab={creation.type === 'flashcards' ? 'flashcards' : 'overview'}/></div>;
-  if (creation.type === 'flashcards') return <div className="max-h-[560px] overflow-y-auto"><FlashcardViewer cards={normalizeCards(flashcards.length ? flashcards : content.flashcards || content.cards || [])}/></div>;
-  if (creation.type === 'quiz') return <div className="max-h-[560px] overflow-y-auto"><QuizViewer questions={(Array.isArray(content.questions) ? content.questions : Array.isArray(content) ? content : []).map((q: any, index: number) => ({ id: String(q?.id || index), prompt: String(q?.prompt || q?.question || ''), options: Array.isArray(q?.options) ? q.options.map(String) : [], answer: Number.isInteger(q?.answer) ? q.answer : Number(q?.correctAnswer) || 0, explanation: String(q?.explanation || q?.feedback || ''), difficulty: String(q?.difficulty || 'Practice') })).filter((q: any) => q.prompt && q.options.length)}/></div>;
-  if (creation.type === 'plan') return <div className="max-h-[560px] overflow-y-auto"><StudyPlanViewer days={(Array.isArray(content.reviewPlan) ? content.reviewPlan : Array.isArray(content.days) ? content.days : Array.isArray(content) ? content : []).map((day: any, index: number) => ({ day: Number(day?.day) || index + 1, label: String(day?.label || day?.title || 'Study session'), focus: String(day?.focus || day?.topic || ''), tasks: Array.isArray(day?.tasks) ? day.tasks.map(String) : [], minutes: Number(day?.minutes) || 20 })).filter((day: any) => day.focus || day.tasks.length)}/></div>;
+  if (kitPreview) return <div className="max-h-[560px] overflow-y-auto"><KitPreview kit={{ ...kitPreview, flashcards: kitPreview.flashcards.length ? kitPreview.flashcards : flashcards }} initialTab={creation.type === 'flashcards' ? 'flashcards' : creation.type === 'quiz' ? 'exam' : creation.type === 'plan' ? 'plan' : 'overview'}/></div>;
+  if (creation.type === 'flashcards') return <div className="max-h-[560px] overflow-y-auto"><FlashcardViewer cards={normalizeCards(flashcards.length ? flashcards : content.flashcards || content.cards || [])} activityRef={content.kitId}/></div>;
+  if (creation.type === 'quiz') return <div className="max-h-[560px] overflow-y-auto"><PreviewQuiz questions={(Array.isArray(content.questions) ? content.questions : Array.isArray(content) ? content : []).map((q: any, index: number) => ({ id: String(q?.id || index), prompt: String(q?.prompt || q?.question || ''), options: Array.isArray(q?.options) ? q.options.map(String) : [], answer: Number.isInteger(q?.answer) ? q.answer : Number(q?.correctAnswer) || 0, explanation: String(q?.explanation || q?.feedback || ''), difficulty: String(q?.difficulty || 'Practice') })).filter((q: any) => q.prompt && q.options.length)}/></div>;
+  if (creation.type === 'plan') return <div className="max-h-[560px] overflow-y-auto"><PreviewPlan days={(Array.isArray(content.reviewPlan) ? content.reviewPlan : Array.isArray(content.days) ? content.days : Array.isArray(content) ? content : []).map((day: any, index: number) => ({ day: Number(day?.day) || index + 1, label: String(day?.label || day?.title || 'Study session'), focus: String(day?.focus || day?.topic || ''), tasks: Array.isArray(day?.tasks) ? day.tasks.map(String) : [], minutes: Number(day?.minutes) || 20 })).filter((day: any) => day.focus || day.tasks.length)}/></div>;
   const linkedHtml = Boolean(loaded.file && /html|interactive-html/i.test(String(loaded.file.type || '') + ' ' + String(loaded.file.name || '')));
   if (creation.type === 'interactive' || linkedHtml) {
     const html = typeof creation.content === 'string' ? creation.content : typeof loaded.fileContent === 'string' ? loaded.fileContent : '';

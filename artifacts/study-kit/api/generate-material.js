@@ -154,6 +154,8 @@ export default async function handler(req, res) {
     }
   }
 
+  if (body.materialType === "document") isInteractiveRequest = false;
+  if (body.materialType === "interactive") isInteractiveRequest = true;
   let mode = isInteractiveRequest ? "interactive" : "document";
   let useProgrammingPrompt = isProgrammingRequest;
   for (let attempt = 1; attempt <= 3; attempt += 1) {
