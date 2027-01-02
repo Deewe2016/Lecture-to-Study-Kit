@@ -1407,3 +1407,11 @@ button:disabled {
 .flexus-progress::-webkit-progress-bar { background: var(--bg-secondary); border-radius: 999px; }
 .flexus-progress::-webkit-progress-value { background: var(--accent); border-radius: 999px; }
 .flexus-progress::-moz-progress-bar { background: var(--accent); border-radius: 999px; }
+
+.flexus-day-print {display:none}
+@media print {
+ body:has(.flexus-day-print) :not(:has(.flexus-day-print),.flexus-day-print,.flexus-day-print *) { display:none!important }
+ body:has(.flexus-day-print),body :has(.flexus-day-print),.flexus-day-print { display:block!important;height:auto!important;min-height:0!important;overflow:visible!important;background:white!important;color:black!important;margin:0!important;padding:0!important }
+ .flexus-day-print h1{font-size:24pt}
+ .flexus-day-print article{break-inside:avoid;padding:16pt 0;border-bottom:1px solid #aaa;white-space:pre-wrap}
+}

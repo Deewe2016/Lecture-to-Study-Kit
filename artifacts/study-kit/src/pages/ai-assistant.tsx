@@ -1,3 +1,4 @@
+import {TopicTag} from '@/components/study-tools'
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'wouter';
 import * as pdfjsLib from 'pdfjs-dist';
@@ -1223,7 +1224,8 @@ export default function AiAssistantPage() {
           </div>)}{!sessions.length && <p className="px-2 py-4 text-xs leading-5 text-muted-foreground">Your saved Assistant sessions will appear here.</p>}</div>
         </aside>
         <section className="min-w-0 space-y-5">
-          <div className="flex gap-2 border-b border-border pb-2">
+          <div className="flex flex-wrap items-center gap-2 border-b border-border pb-2">
+            <a className="order-last ml-auto rounded-full bg-primary/10 px-3 py-2 text-xs font-medium text-primary" href="/practice">Timed practice ↗</a>
             <button type="button" onClick={() => { setCreateError(''); setCreateErrorDetail(''); setAssistantTab('grade'); }} aria-pressed={assistantTab === 'grade'} className={assistantTab === 'grade' ? 'rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground' : 'rounded-lg px-4 py-2 text-sm font-semibold text-muted-foreground hover:bg-secondary'}>Grade</button>
             <button type="button" onClick={() => { setCreateError(''); setCreateErrorDetail(''); setAssistantTab('create'); }} aria-pressed={assistantTab === 'create'} className={assistantTab === 'create' ? 'rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground' : 'rounded-lg px-4 py-2 text-sm font-semibold text-muted-foreground hover:bg-secondary'}>Create</button>
           </div>
@@ -1348,6 +1350,7 @@ export default function AiAssistantPage() {
           </article>}
 
           {gradeResult && <article id="grade-result" className="scroll-mt-20 rounded-xl border border-border bg-card p-5">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">{activeSessionId&&<TopicTag item={"grade:"+activeSessionId}/>}<a href="/practice?view=mistakes" className="text-sm text-primary">Open mistake log →</a></div>
             <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-4">
               <div><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Step 3 · Your grade</p><div className="mt-1 flex items-baseline gap-3"><span className="text-4xl font-semibold tabular-nums">{gradeResult.score}%</span><span className="text-2xl font-semibold text-muted-foreground">{gradeResult.grade}</span></div></div>
               <p className="max-w-xl text-sm leading-6 text-muted-foreground">{gradeResult.summary}</p>

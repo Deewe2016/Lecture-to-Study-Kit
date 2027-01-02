@@ -1,3 +1,5 @@
+import PracticePage from '@/pages/practice';
+import { Timer as PracticeIcon } from 'lucide-react';
 // artifacts/study-kit/src/App.tsx
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -848,6 +850,7 @@ function Shell({
     { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { href: '/files', label: 'Files', icon: Folder },
     { href: '/goals', label: 'Goals', icon: Target },
+    { href: '/practice', label: 'Practice', icon: PracticeIcon },
     { href: '/calendar', label: 'Calendar', icon: CalendarDays },
     { href: '/chat', label: 'Chat', icon: MessageCircle },
     { href: '/assistant', label: 'AI Assistant', icon: Sparkles },
@@ -3526,6 +3529,7 @@ function Router() {
             component={FilesPage}
           />
 
+          <Route path="/practice" component={PracticePage} />
           <Route path="/goals/:goalId">{params => <GoalsPage key={params.goalId} goalId={params.goalId}/>}</Route>
           <Route path="/goals"><GoalsPage /></Route>
           <Route path="/dashboard" component={DashboardPage} />

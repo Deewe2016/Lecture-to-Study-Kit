@@ -1,3 +1,5 @@
+import {TopicTag} from '@/components/study-tools'
+import {usePractice} from '@/lib/use-practice'
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
@@ -1215,6 +1217,7 @@ export default function FilesPage() {
   const [folderDrawerOpen, setFolderDrawerOpen] = useState(false);
   const [section, setSection] = useState<'mine' | 'shared'>('mine');
   const [search, setSearch] = useState('');
+  const {data:practice}=usePractice()
   const [globalSearch, setGlobalSearch] = useState('');
   const [debouncedGlobalSearch, setDebouncedGlobalSearch] = useState('');
   const globalSearchRef = useRef<HTMLInputElement>(null);
@@ -1377,8 +1380,8 @@ export default function FilesPage() {
   };
 
   const matchingFolders = debouncedGlobalSearch ? visibleFolders.filter(folder => folder.name.toLowerCase().includes(debouncedGlobalSearch.toLowerCase())).slice(0, 5) : [];
-  const matchingFiles = debouncedGlobalSearch ? visibleFiles.filter(file => file.name.toLowerCase().includes(debouncedGlobalSearch.toLowerCase())).slice(0, 5) : [];
-  const matchingDocuments = debouncedGlobalSearch ? visibleDocuments.filter(document => document.title.toLowerCase().includes(debouncedGlobalSearch.toLowerCase())).slice(0, 5) : [];
+  const matchingFiles = debouncedGlobalSearch ? visibleFiles.filter(file => (file.name+' '+(practice.tags['file:'+file.id]||'')).toLowerCase().includes(debouncedGlobalSearch.toLowerCase())).slice(0, 5) : [];
+  const matchingDocuments = debouncedGlobalSearch ? visibleDocuments.filter(document => (document.title+' '+(practice.tags['doc:'+document.id]||'')).toLowerCase().includes(debouncedGlobalSearch.toLowerCase())).slice(0, 5) : [];
   const matchingWhiteboards = debouncedGlobalSearch ? visibleWhiteboards.filter(board => board.title.toLowerCase().includes(debouncedGlobalSearch.toLowerCase())).slice(0, 5) : [];
   const matchingKits = debouncedGlobalSearch && section === 'mine' ? kits.filter(kit => kit.title.toLowerCase().includes(debouncedGlobalSearch.toLowerCase())).slice(0, 5) : [];
   const hasSearchResults = matchingFolders.length + matchingFiles.length + matchingDocuments.length + matchingWhiteboards.length + matchingKits.length > 0;
@@ -1964,6 +1967,7 @@ export default function FilesPage() {
         <p className="mt-3 whitespace-normal break-words text-sm font-medium leading-snug" title={document.title}>{document.title}</p>
         <p className="mt-1 text-[10px] text-muted-foreground">Document · {formatDate(document.updated_at)}</p>
       </button>
+      <TopicTag item={"doc:"+document.id}/>
       {document.owner_id === me?.id && (
         <div className="mt-3 flex justify-end opacity-0 transition-opacity group-hover:opacity-100">
           <div className="relative">
@@ -2015,6 +2019,7 @@ export default function FilesPage() {
             {annotatedFileIds.has(file.id) && <span className="rounded-full border border-cyan-300/20 bg-cyan-300/10 px-1.5 py-0.5 font-medium text-cyan-200">Annotated</span>}
           </p>}
         </div>
+        <TopicTag item={"file:"+file.id}/>
         <div className="mt-3 flex items-center justify-between gap-2">
           {file.owner_id === me?.id && (
             <div className="relative">
@@ -2072,7 +2077,7 @@ export default function FilesPage() {
         <div className="min-w-0">
           <div className="relative mb-5">
             <Search size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            <input ref={globalSearchRef} value={globalSearch} onChange={event => setGlobalSearch(event.target.value)} placeholder="Search files, documents, whiteboards, and study kits..." aria-label="Search all files and workspace content" className="h-12 w-full rounded-xl border border-input bg-card pl-10 pr-20 text-sm outline-none transition-colors focus:border-primary" />
+            <input ref={globalSearchRef} value={globalSearch} onChange={event => setGlobalSearch(event.target.value)} placeholder="Search names or topics…" aria-label="Search all files and workspace content" className="h-12 w-full rounded-xl border border-input bg-card pl-10 pr-20 text-sm outline-none transition-colors focus:border-primary" />
             <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rounded border border-border px-1.5 py-1 text-[10px] text-muted-foreground">⌘K / Ctrl K</span>
             {globalSearch.trim() && <button type="button" onClick={() => { setGlobalSearch(''); setDebouncedGlobalSearch(''); }} className="absolute right-12 top-1/2 hidden -translate-y-1/2 rounded p-1 hover:bg-secondary sm:block" aria-label="Clear search"><X size={14}/></button>}
             {debouncedGlobalSearch && <div className="absolute left-0 right-0 top-[calc(100%+8px)] z-[70] max-h-[70vh] overflow-y-auto rounded-xl border border-border bg-card p-3 shadow-2xl">

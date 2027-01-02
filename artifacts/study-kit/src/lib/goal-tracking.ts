@@ -11,6 +11,7 @@ export type ReviewItem = {
     name: string;
     detail?: string;
   };
+  assignee?: string;
   reviewed: boolean;
 };
 // Older review lists stored the resource directly on the checklist row.
@@ -28,7 +29,9 @@ export function taskItem(item: ReviewItem): ReviewItem {
 export function blankTask(name = ""): ReviewItem {
   return { kind: "topic", id: crypto.randomUUID(), name, reviewed: false };
 }
+export type Metric = { unit: string; lower: boolean; target: number };
 export type TrackingLink = {
+  metric?: Metric;
   items?: ReviewItem[];
   kind?: string;
   weekdays?: number[];
@@ -108,7 +111,8 @@ export function track(
         checks.some((c) => c.goal_id === g.id && c.day === day)),
   );
   const scores = reportScores(g, sessions);
-  const target = g.target_value;
+  const metric = g.link?.metric;
+  const target = metric?.target ?? g.target_value;
   const start = new Date(g.created_at);
   const since = [
     start.getFullYear(),
@@ -139,8 +143,22 @@ export function track(
                       .map((a) => a.ref_id),
                   ).size
                 : 0;
+  const met =
+    g.type === "score"
+      ? !!g.value_edited && (metric?.lower ? p <= target : p >= target)
+      : p >= target;
+  const barValue = metric?.lower
+    ? !g.value_edited
+      ? 0
+      : met
+        ? target
+        : (target * target) / p
+    : p;
   const result = (status: string, reason: string) => ({
     p,
+    met,
+    barValue,
+    target,
     status,
     reason,
     scores,
@@ -178,6 +196,22 @@ export function track(
       next === today
         ? "Check in when you finish today."
         : "Next check-in: " + weekdays[week.indexOf(next)] + ".",
+    );
+  }
+  if (metric) {
+    if (!g.value_edited)
+      return result(
+        "Awaiting result",
+        "Enter your measurement after practice.",
+      );
+    if (met) return result("Target reached", "Mark done to finish this goal.");
+    const gap = Number(Math.abs(p - target).toFixed(3));
+    return result(
+      "In progress",
+      gap +
+        " " +
+        metric.unit +
+        (metric.lower ? " above the limit." : " below target."),
     );
   }
   if (g.type === "score" && !g.value_edited)

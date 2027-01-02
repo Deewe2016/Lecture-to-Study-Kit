@@ -225,12 +225,11 @@ export default function LandingPage() {
             One workspace for every study session
           </div>
           <h1 className="slide-up delay-1 mt-7 text-5xl font-semibold tracking-[-.055em] sm:text-6xl md:text-7xl">
-            Stop Toggling 5 Tabs
-            <span className="block text-primary">Just to Study.</span>
+            Prepare for your next
+            <span className="block text-primary">test or competition.</span>
           </h1>
           <p className="slide-up delay-2 mx-auto mt-6 max-w-2xl text-base leading-7 text-muted-foreground sm:text-lg">
-            Flexus brings your notes, flashcards, chat, calendar, and lecture
-            videos into one clean AI workspace.
+            Organize your notes, split tasks with a study partner and turn missed questions into tomorrow’s practice.
           </p>
           <div className="slide-up delay-3 mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <Link

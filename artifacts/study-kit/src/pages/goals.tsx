@@ -15,6 +15,7 @@ const URL = (import.meta.env.VITE_SUPABASE_URL || "").replace(/\/$/, "");
 const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY || "";
 type GoalType = "habit" | "score" | "set" | "task";
 type GoalLink = {
+  metric?: import("@/lib/goal-tracking").Metric;
   weekdays?: number[];
   kind: "review" | "routine" | "file" | "set" | "grade" | "manual";
   items?: ReviewItem[];
@@ -119,6 +120,9 @@ export default function GoalsPage({ goalId }: { goalId?: string } = {}) {
     [type, setType] = useState<GoalType>("habit"),
     [target, setTarget] = useState("4"),
     [due, setDue] = useState("");
+  const [unit, setUnit] = useState("%");
+  const [lower, setLower] = useState(false);
+  const measured = type === "score" && unit !== "%";
   const [items, setItems] = useState<ReviewItem[]>([]);
   const legacyDeck =
     type === "set" &&
@@ -126,6 +130,7 @@ export default function GoalsPage({ goalId }: { goalId?: string } = {}) {
     editing.link?.kind !== "review";
   const review = type === "set" && !legacyDeck;
 
+  const [copied, setCopied] = useState("");
   const [gradeEditor, setGradeEditor] = useState("");
   const [manualValues, setManualValues] = useState<Record<string, string>>({});
 
@@ -417,6 +422,8 @@ export default function GoalsPage({ goalId }: { goalId?: string } = {}) {
     setFormOpen(true);
   };
   const chooseType = (v: GoalType) => {
+    setUnit("%");
+    setLower(false);
     setType(v);
     setTitle("");
     setSchedule([]);
@@ -441,7 +448,9 @@ export default function GoalsPage({ goalId }: { goalId?: string } = {}) {
     setStep(2);
     setTitle(g.type === "score" ? g.link?.match_key || g.title : g.title);
     setType(g.type === "task" ? "set" : g.type);
-    setTarget(String(g.target_value));
+    setUnit(g.link?.metric?.unit || "%");
+    setLower(!!g.link?.metric?.lower);
+    setTarget(String(g.link?.metric?.target ?? g.target_value));
     setDue(g.due_date || "");
     setItems(
       g.type === "task"
@@ -455,7 +464,12 @@ export default function GoalsPage({ goalId }: { goalId?: string } = {}) {
   const selectedSet = editing ? setFor(editing) : undefined;
   const makeLink = (): GoalLink | null => {
     if (type === "habit") return { kind: "routine", weekdays: schedule };
-    if (type === "score") return { kind: "manual", match_key: title.trim() };
+    if (type === "score")
+      return {
+        kind: "manual",
+        match_key: title.trim(),
+        metric: measured ? { unit, lower, target: Number(target) } : undefined,
+      };
     if (legacyDeck) return editing?.link ?? null;
     if (review && items.length && items.every((x) => x.name.trim()))
       return {
@@ -477,9 +491,15 @@ export default function GoalsPage({ goalId }: { goalId?: string } = {}) {
           " each week. Only your check-ins for this routine count."
         : "Pick the days you plan to do this routine."
       : type === "score"
-        ? "Aim for " +
-          (target || "…") +
-          "%. Enter your grade here when you get it back."
+        ? measured
+          ? "Aim for " +
+            target +
+            " " +
+            unit +
+            (lower ? " or less." : " or more.")
+          : "Aim for " +
+            (target || "…") +
+            "%. Enter your grade here when you get it back."
         : review
           ? items.length +
             (items.length === 1 ? " task" : " tasks") +
@@ -497,7 +517,11 @@ export default function GoalsPage({ goalId }: { goalId?: string } = {}) {
       : type === "habit"
         ? schedule.length
         : Number(target);
-    if (!Number.isInteger(n) || n < 1 || (type === "score" && n > 100)) {
+    if (
+      measured
+        ? !Number.isFinite(n) || n <= 0
+        : !Number.isInteger(n) || n < 1 || (type === "score" && n > 100)
+    ) {
       setError("Choose a valid target.");
       return;
     }
@@ -518,14 +542,17 @@ export default function GoalsPage({ goalId }: { goalId?: string } = {}) {
       }
     }
     const preserveEdited = Boolean(
-      editing?.value_edited && (type === "score" || legacyDeck),
+      editing?.value_edited &&
+      ((type === "score" && (editing.link?.metric?.unit || "%") === unit) ||
+        legacyDeck),
     );
 
     const body = {
       user_id: user.id,
       title: title.trim(),
       type,
-      target_value: n,
+      // Percentage-only database column. Measurement goals store the actual threshold in link.metric.
+      target_value: measured ? 100 : n,
       due_date: review && due ? due : null,
       status: editing?.status || "active",
       link,
@@ -653,7 +680,7 @@ export default function GoalsPage({ goalId }: { goalId?: string } = {}) {
     {
       type: "score" as const,
       name: "Score",
-      desc: "Set a target for an assignment or exam. Enter your grade yourself.",
+      desc: "Set a grade or practice target and enter your own result.",
       example: "Example: Get 85% on a math test.",
     },
     {
@@ -809,7 +836,7 @@ export default function GoalsPage({ goalId }: { goalId?: string } = {}) {
                   : type === "task"
                     ? "What needs to get done?"
                     : type === "score"
-                      ? "Assignment or exam name"
+                      ? "Assignment or practice name"
                       : review
                         ? "Task list name"
                         : "Goal name"}
@@ -877,17 +904,70 @@ export default function GoalsPage({ goalId }: { goalId?: string } = {}) {
                   onChange={setItems}
                 />
               )}
+              {type === "score" && (
+                <>
+                  <label className="grid gap-2 text-sm">
+                    Unit
+                    <select
+                      className={input}
+                      value={unit}
+                      onChange={(e) => setUnit(e.target.value)}
+                    >
+                      {[
+                        "%",
+                        "points",
+                        "seconds",
+                        "minutes",
+                        "cm",
+                        "m",
+                        "grams",
+                        "errors",
+                      ].map((u) => (
+                        <option key={u}>{u}</option>
+                      ))}
+                    </select>
+                  </label>
+                  {measured && (
+                    <label className="grid gap-2 text-sm">
+                      Goal direction
+                      <select
+                        value={lower ? "lower" : "higher"}
+                        className={input}
+                        onChange={(e) => setLower(e.target.value === "lower")}
+                      >
+                        <option value="higher">At least</option>
+                        <option value="lower">At most</option>
+                      </select>
+                    </label>
+                  )}
+                  {editing?.value_edited &&
+                    (editing.link?.metric?.unit || "%") !== unit && (
+                      <p className="text-sm">
+                        Changing units will clear your previous result.
+                      </p>
+                    )}
+                </>
+              )}
               {(type === "score" || legacyDeck) && (
                 <label className="grid gap-2 text-sm">
                   {type === "score"
-                    ? "Target score (%)"
+                    ? measured
+                      ? "Target (" + unit + ")"
+                      : "Target score (%)"
                     : "Unique cards to review"}
                   <input
                     className={input}
                     type="number"
                     required
-                    min={1}
-                    max={type === "score" ? 100 : selectedSet?.total}
+                    min={measured ? 0.001 : 1}
+                    step={measured ? 0.001 : 1}
+                    max={
+                      measured
+                        ? undefined
+                        : type === "score"
+                          ? 100
+                          : selectedSet?.total
+                    }
                     value={target}
                     onChange={(e) => setTarget(e.target.value)}
                   />
@@ -966,11 +1046,21 @@ export default function GoalsPage({ goalId }: { goalId?: string } = {}) {
         <div className={goalId ? "grid gap-4" : "grid gap-4 lg:grid-cols-2"}>
           {visible.map((g) => {
             const archived = g.status === "archived";
-            const { p, status, reason, scores, planned, checked } = summary(g);
+            const {
+              p,
+              status,
+              reason,
+              scores,
+              planned,
+              checked,
+              target,
+              barValue,
+              met,
+            } = summary(g);
             const active = g.status === "active",
               done = g.status === "done";
             const manual = g.link?.kind === "manual";
-            const target = g.target_value;
+            const metric = g.link?.metric;
             const list =
               g.link?.kind === "review"
                 ? g.link.items?.map(taskItem)
@@ -1141,12 +1231,18 @@ export default function GoalsPage({ goalId }: { goalId?: string } = {}) {
                         )}
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <strong className="text-base">
-                            Target {target}%
+                            Target {metric ? (metric.lower ? "≤ " : "≥ ") : ""}
+                            {target}
+                            {metric ? " " + metric.unit : "%"}
                           </strong>
                           <span className="font-semibold text-blue-600 dark:text-blue-400">
                             {g.value_edited
-                              ? "Your grade " + p + "%"
-                              : "No grade yet"}
+                              ? metric
+                                ? "Result " + p + " " + metric.unit
+                                : "Your grade " + p + "%"
+                              : metric
+                                ? "No result yet"
+                                : "No grade yet"}
                           </span>
                         </div>
                         {!g.value_edited && scores.length > 0 && (
@@ -1164,6 +1260,30 @@ export default function GoalsPage({ goalId }: { goalId?: string } = {}) {
                           {p} of {list.length} complete
                           {g.due_date ? " · Due " + dateLabel(g.due_date) : ""}
                         </p>
+                        <button
+                          className={action}
+                          onClick={async () => {
+                            const text = [
+                              g.title +
+                                (g.due_date ? " · Due " + g.due_date : ""),
+                              ...list.map(
+                                (x) =>
+                                  (x.reviewed ? "[x] " : "[ ] ") +
+                                  x.name +
+                                  (x.assignee ? " — " + x.assignee : ""),
+                              ),
+                            ].join("\n");
+                            try {
+                              await navigator.clipboard.writeText(text);
+                              setCopied(g.id);
+                              setTimeout(() => setCopied(""), 2500);
+                            } catch {
+                              window.prompt("Copy your checklist", text);
+                            }
+                          }}
+                        >
+                          {copied === g.id ? "Copied" : "Copy checklist"}
+                        </button>
                         <ReviewList
                           items={list}
                           active={active}
@@ -1182,7 +1302,7 @@ export default function GoalsPage({ goalId }: { goalId?: string } = {}) {
                       </p>
                     )}
                     {(g.type === "score" || g.type === "set") && (
-                      <GoalBar target={target} value={p} />
+                      <GoalBar target={target} value={barValue} />
                     )}
                     {active &&
                       ((g.type === "score" &&
@@ -1197,6 +1317,7 @@ export default function GoalsPage({ goalId }: { goalId?: string } = {}) {
                                 ? {
                                     link: {
                                       kind: "manual" as const,
+                                      metric,
                                       match_key: g.link?.match_key || g.title,
                                     },
                                   }
@@ -1208,14 +1329,20 @@ export default function GoalsPage({ goalId }: { goalId?: string } = {}) {
                         >
                           <label>
                             {g.type === "score"
-                              ? "Your grade (%)"
+                              ? metric
+                                ? "Result (" + metric.unit + ")"
+                                : "Your grade (%)"
                               : "Cards reviewed"}
                             <input
                               required
                               type="number"
                               min={0}
-                              max={g.type === "score" ? 100 : undefined}
-                              step={g.type === "score" ? 0.01 : 1}
+                              max={
+                                !metric && g.type === "score" ? 100 : undefined
+                              }
+                              step={
+                                metric ? 0.001 : g.type === "score" ? 0.01 : 1
+                              }
                               className={input}
                               value={value}
                               onChange={(e) =>
@@ -1235,8 +1362,12 @@ export default function GoalsPage({ goalId }: { goalId?: string } = {}) {
                           >
                             {g.type === "score"
                               ? g.value_edited
-                                ? "Update grade"
-                                : "Save grade"
+                                ? metric
+                                  ? "Update result"
+                                  : "Update grade"
+                                : metric
+                                  ? "Save result"
+                                  : "Save grade"
                               : "Save progress"}
                           </button>
                         </form>
@@ -1261,7 +1392,7 @@ export default function GoalsPage({ goalId }: { goalId?: string } = {}) {
                           </button>
                         ) : (
                           <>
-                            {active && p >= target && (
+                            {active && met && (
                               <button
                                 className="rounded-full bg-blue-600 px-4 py-2 text-white hover:bg-blue-700"
                                 onClick={() => changeStatus("done")}
@@ -1282,7 +1413,11 @@ export default function GoalsPage({ goalId }: { goalId?: string } = {}) {
                                   );
                                 }}
                               >
-                                {gradeEditor === g.id ? "Cancel" : "Edit grade"}
+                                {gradeEditor === g.id
+                                  ? "Cancel"
+                                  : metric
+                                    ? "Edit result"
+                                    : "Edit grade"}
                               </button>
                             )}
                             {!(

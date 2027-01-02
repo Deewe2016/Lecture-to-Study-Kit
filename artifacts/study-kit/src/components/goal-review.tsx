@@ -92,6 +92,9 @@ export function ReviewPicker({
   return (
     <fieldset className="min-w-0 space-y-3 sm:col-span-2 text-sm">
       <legend className="font-semibold">Tasks</legend>
+      <p className="text-xs text-muted-foreground">
+        Names are private labels. Copy the checklist to share it with a partner.
+      </p>
       {items.map((item, i) => {
         const selected = item.attachment;
         const unavailable =
@@ -126,6 +129,16 @@ export function ReviewPicker({
               value={item.name}
               onChange={(e) => change(i, { name: e.target.value })}
             />
+            <label className="block text-xs text-muted-foreground">
+              Assigned to (optional)
+              <input
+                className={field + " mt-1.5 text-foreground"}
+                value={item.assignee || ""}
+                maxLength={60}
+                placeholder="Me, partner name or both"
+                onChange={(e) => change(i, { assignee: e.target.value })}
+              />
+            </label>
             <label className="grid min-w-0 gap-1.5">
               <span className="flex items-center gap-2 text-xs text-muted-foreground">
                 <Paperclip size={14} />
@@ -238,6 +251,9 @@ export function ReviewList({
             >
               {x.name}
             </span>
+            {x.assignee && (
+              <p className="text-xs text-primary">Assigned to {x.assignee}</p>
+            )}
             {x.attachment && (
               <div className="mt-1 flex gap-1 items-center text-xs text-muted-foreground">
                 {x.attachment.kind === "document" ? (
