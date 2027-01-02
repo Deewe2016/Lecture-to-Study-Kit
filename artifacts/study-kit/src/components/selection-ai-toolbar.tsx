@@ -1,3 +1,4 @@
+import { aiFetch } from "@/lib/ai-fetch";
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Brain, CircleHelp, Loader2, MessageCircle, Send, Sparkles, X } from 'lucide-react';
 import { saveKit } from '@/lib/kit-store';
@@ -58,7 +59,7 @@ async function readStream(response: Response) {
 
 async function askGroq(messages: Array<{ role: 'user' | 'assistant'; content: string }>, systemPrompt: string) {
   console.log('[Selection AI] Sending request to /api/ai-chat', { model: 'openai/gpt-oss-20b', messageCount: messages.length });
-  const response = await fetch('/api/ai-chat', {
+  const response = await aiFetch('/api/ai-chat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ messages, systemPrompt, model: 'openai/gpt-oss-20b' }),

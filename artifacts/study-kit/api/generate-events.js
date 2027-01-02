@@ -1,3 +1,4 @@
+import { groqFetch, sendBusy } from "../server/groq.js";
 export default async function handler(req, res) {
   if (req.method !== "POST") {
     return res.status(405).json({ error: "Method not allowed." });
@@ -34,7 +35,7 @@ Generate ${weeks} weeks of occurrences. For recurring events, generate every occ
   }
 
   try {
-    const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    const response = await groqFetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -111,6 +112,7 @@ Generate ${weeks} weeks of occurrences. For recurring events, generate every occ
     console.log("Parsed events:", JSON.stringify(events));
     return res.status(200).json({ events });
   } catch (error) {
+    if (sendBusy(error, res)) return;
     const message = error instanceof Error ? error.message : String(error);
     console.error("Generate events request failed:", message, error);
     return res.status(502).json({ error: message });

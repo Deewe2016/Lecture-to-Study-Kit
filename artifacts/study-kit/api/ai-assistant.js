@@ -1,3 +1,4 @@
+import { groqFetch, sendBusy, compactHistory } from "../server/groq.js";
 function clean(value) {
   return String(value ?? "").trim();
 }
@@ -21,7 +22,7 @@ async function groq(messages, options = {}) {
   };
   const debugLabel = options.debugLabel;
   if (debugLabel) {
-    console.log(`Ask AI Groq request (${debugLabel}):`, JSON.stringify(requestPayload, null, 2));
+
     console.log("Ask AI Groq configuration:", {
       model: MODEL,
       hasGroqApiKey: Boolean(apiKey),
@@ -31,12 +32,13 @@ async function groq(messages, options = {}) {
 
   let response;
   try {
-    response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    response = await groqFetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
       body: JSON.stringify(requestPayload),
     });
   } catch (error) {
+    if (error?.seconds) throw error;
     console.error(`Groq network/fetch error${debugLabel ? ` (${debugLabel})` : ""}:`, error);
     throw new Error(`Could not connect to Groq: ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -218,13 +220,14 @@ export default async function handler(req, res) {
       if (scope.study_related !== true) return res.status(200).json({ answer: OUT_OF_SCOPE });
       const answer = await groq([
         { role: "system", content: "You are Flexus AI Assistant, a study-only educational tutor. " + profileContext(body.profile) + " Help with concepts, essay planning, study strategies, practice questions, and school assignments. Give explanations and hints that build understanding. Keep content age-appropriate. If asked for something outside studying, respond exactly: " + OUT_OF_SCOPE },
-        ...messages,
+        ...compactHistory(messages),
       ], { temperature: 0.5, max_tokens: 1800, debugLabel: "ask-answer" });
       return res.status(200).json({ answer });
     }
 
     return res.status(400).json({ error: "Unknown AI Assistant action." });
   } catch (error) {
+    if (sendBusy(error, res)) return;
     console.error("AI Assistant request failed:", error);
     const message = error instanceof Error ? error.message : "AI Assistant request failed. Please try again.";
     return res.status(500).json({ error: message });

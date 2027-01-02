@@ -1,3 +1,4 @@
+import { groqFetch, sendBusy } from "../server/groq.js";
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed." });
 
@@ -7,7 +8,8 @@ export default async function handler(req, res) {
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) return res.status(500).json({ error: "GROQ_API_KEY is not configured in Vercel." });
 
-  const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+  let response;
+  try { response = await groqFetch("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -24,7 +26,7 @@ export default async function handler(req, res) {
         { role: "user", content: topic },
       ],
     }),
-  });
+  }); } catch(error) { if(sendBusy(error,res)) return; throw error; }
 
   if (!response.ok) {
     const details = await response.text().catch(() => "");

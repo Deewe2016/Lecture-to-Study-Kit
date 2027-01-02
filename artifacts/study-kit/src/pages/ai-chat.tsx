@@ -1,3 +1,4 @@
+import { aiFetch } from "@/lib/ai-fetch";
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
@@ -474,7 +475,7 @@ export default function AIChatPage() {
     setThinking(true);
     void (async () => {
       try {
-        const response = await fetch('/api/generate-kit', {
+        const response = await aiFetch('/api/generate-kit', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ prompt: topic, title: topic, planDays: 7 }),
@@ -747,7 +748,7 @@ export default function AIChatPage() {
         attachments: [],
       };
       console.log("AI Chat sending request to /api/ai-chat:", requestBody);
-      const response = await fetch('/api/ai-chat', {
+      const response = await aiFetch('/api/ai-chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(requestBody),

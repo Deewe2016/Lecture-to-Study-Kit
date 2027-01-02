@@ -1,9 +1,10 @@
+import { groqFetch, sendBusy } from "../server/groq.js";
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed." });
 
   const body = req.body || {};
   const instruction = typeof body.instruction === "string" ? body.instruction.trim() : "";
-  const source = typeof body.source === "string" ? body.source.trim().slice(0, 48000) : "";
+  const source = typeof body.source === "string" ? body.source.trim().replace(/\n{4,}/g, "\n\n").slice(0, 48000) : "";
   const sourceName = typeof body.sourceName === "string" ? body.sourceName.trim().slice(0, 180) : "";
   const sourceFileId = typeof body.sourceFileId === "string" ? body.sourceFileId.trim().slice(0, 80) : "";
   const requestedSourceUrl = typeof body.sourceUrl === "string" ? body.sourceUrl.trim().slice(0, 500) : "";
@@ -124,7 +125,7 @@ export default async function handler(req, res) {
     const system = ["You create accurate, age-appropriate study material.", typeInstructions, "Use the student's age and grade to calibrate language and difficulty.", "Use supplied source material as the primary factual source. Do not invent facts that conflict with it.", gradeReport ? "Focus on weak categories and the student's mistakes. Use category feedback and targeted hints to address specific gaps, and keep tone and difficulty matched to age and grade." : "", "Return only the JSON object matching the supplied JSON schema."].filter(Boolean).join("\n");
     try {
       const requestContent = imageDataUrl ? [{ type: "text", text: userContent }, { type: "image_url", image_url: { url: imageDataUrl } }] : userContent;
-      const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      const response = await groqFetch("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + apiKey },
         body: JSON.stringify({
@@ -147,6 +148,7 @@ export default async function handler(req, res) {
       if (!Array.isArray(items) || items.length !== requestedCount) throw new Error("Generated " + materialType + " count did not match the requested count.");
       return res.status(200).json({ title: String(generated.title || instruction || "Study Material").slice(0, 120), materialType, [arrayKey]: items });
     } catch (error) {
+      if (sendBusy(error, res)) return;
       console.error("[Study Material] Type-specific " + materialType + " generation failed:", error instanceof Error ? error.message : error);
       return res.status(502).json({ error: "Generation failed. Please try again." });
     }
@@ -162,7 +164,7 @@ export default async function handler(req, res) {
       const requestContent = imageDataUrl
         ? [{ type: "text", text: userContent }, { type: "image_url", image_url: { url: imageDataUrl } }]
         : userContent;
-      const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      const response = await groqFetch("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + apiKey },
         body: JSON.stringify({
@@ -181,9 +183,10 @@ export default async function handler(req, res) {
       const choice = payload?.choices?.[0] || {};
       messageContent = typeof choice?.message?.content === "string" ? choice.message.content : "";
       finishReason = choice?.finish_reason ?? null;
-      console.log("[Study Material] Raw Groq message.content (attempt " + attempt + "):", messageContent);
+
       console.log("[Study Material] Groq finish_reason (attempt " + attempt + "):", finishReason);
     } catch (error) {
+      if (sendBusy(error, res)) return;
       console.error("[Study Material] Groq call failed (attempt " + attempt + "):", error instanceof Error ? error.message : error);
       if (mode === "interactive") {
         console.error("[Study Material] Interactive generation failed; retrying with a fresh HTML attempt.");

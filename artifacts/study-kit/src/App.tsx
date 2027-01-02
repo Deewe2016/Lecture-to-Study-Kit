@@ -1,3 +1,4 @@
+import { aiFetch } from "@/lib/ai-fetch";
 import PracticePage from '@/pages/practice';
 import { Timer as PracticeIcon } from 'lucide-react';
 // artifacts/study-kit/src/App.tsx
@@ -1429,7 +1430,7 @@ function NewPage() {
     if (sourceMode === 'ai') {
       try {
         setStageLabel('Creating detailed AI study material…');
-        const aiResponse = await fetch('/api/ai-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ topic: aiTopic.trim() }) });
+        const aiResponse = await aiFetch('/api/ai-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ topic: aiTopic.trim() }) });
         const aiMaterial = await aiResponse.json().catch(() => null);
         if (!aiResponse.ok || !aiMaterial?.text) throw new Error(aiMaterial?.error || 'Could not generate AI study material.');
         generationMaterials = [{ name: aiMaterial.name || `${aiTopic.trim()} - AI Generated`, kind: 'notes', text: aiMaterial.text }];
@@ -1511,7 +1512,7 @@ function NewPage() {
           );
 
           const uploadResponse =
-            await fetch(
+            await aiFetch(
               '/api/transcribe-video-upload',
               {
                 method: 'POST',
@@ -2313,7 +2314,7 @@ async function readAdditionalMaterial(file: File): Promise<Material> {
       uploadFile = await compressVideoForTranscription(file, () => {});
     }
     const publicUrl = await uploadVideoToSupabase(uploadFile, () => {});
-    const response = await fetch('/api/transcribe-video-upload', {
+    const response = await aiFetch('/api/transcribe-video-upload', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -2462,7 +2463,7 @@ function KitWorkspace({
     setAddMaterialError('');
     setUpdateSummary('');
     try {
-      const response = await fetch('/api/generate-kit', {
+      const response = await aiFetch('/api/generate-kit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -2502,7 +2503,7 @@ function KitWorkspace({
     setAddMaterialBusy(true);
     setAddMaterialError('');
     try {
-      const response = await fetch('/api/ai-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ topic }) });
+      const response = await aiFetch('/api/ai-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ topic }) });
       const material = await response.json().catch(() => null);
       if (!response.ok || !material?.text) throw new Error(material?.error || 'Could not generate AI study material.');
       await updateKitWithMaterial({ name: material.name || (topic + ' - AI Generated'), kind: 'notes', text: material.text });
@@ -2670,7 +2671,7 @@ function Overview({
         });
 
       const response =
-        await fetch('/api/tutor', {
+        await aiFetch('/api/tutor', {
           method: 'POST',
           headers: {
             'Content-Type':

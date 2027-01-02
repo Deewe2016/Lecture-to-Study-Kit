@@ -1,3 +1,4 @@
+import { groqFetch, sendBusy } from "../server/groq.js";
 // api/transcribe-video-upload.js
 
 // Large uploads never enter the Vercel request body.
@@ -80,7 +81,7 @@ export default async function handler(req, res) {
     urlForm.append('model', 'whisper-large-v3-turbo');
     urlForm.append('response_format', 'json');
 
-    let groqResponse = await fetch(GROQ_URL, {
+    let groqResponse = await groqFetch(GROQ_URL, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${apiKey}`,
@@ -128,7 +129,7 @@ export default async function handler(req, res) {
       rawForm.append('model', 'whisper-large-v3-turbo');
       rawForm.append('response_format', 'json');
 
-      groqResponse = await fetch(GROQ_URL, {
+      groqResponse = await groqFetch(GROQ_URL, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${apiKey}`,
@@ -156,6 +157,7 @@ export default async function handler(req, res) {
       title: fileName,
     });
   } catch (error) {
+    if (sendBusy(error, res)) return;
     console.error('Video transcription failed:', error);
 
     return res.status(500).json({

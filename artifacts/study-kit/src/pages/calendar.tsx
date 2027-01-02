@@ -1,3 +1,4 @@
+import { aiFetch } from "@/lib/ai-fetch";
 import { Component, type ErrorInfo, type ReactNode, useEffect, useMemo, useState } from 'react';
 import {
   CalendarDays,
@@ -902,7 +903,7 @@ function EventEditor({
       setAiSuccess('');
       console.log('[Calendar AI UI] Starting event generation', { prompt, weeks, color: selectedColor.id });
       console.log('About to call API');
-      const response = await fetch('/api/generate-events', {
+      const response = await aiFetch('/api/generate-events', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt, weeks, color: selectedColor.id, allDay: aiAllDay }),
@@ -989,7 +990,7 @@ function EventEditor({
         })),
       };
       console.log('Sending to find-to-delete:', JSON.stringify(body).slice(0, 500));
-      const response = await fetch('/api/generate-events', {
+      const response = await aiFetch('/api/generate-events', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -1026,7 +1027,7 @@ function EventEditor({
     try {
       // Use POST for the application API; it validates the confirmed IDs before
       // the frontend performs the Supabase REST deletion.
-      const confirmationResponse = await fetch('/api/generate-events', {
+      const confirmationResponse = await aiFetch('/api/generate-events', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'delete', eventIds: selectedIds }),

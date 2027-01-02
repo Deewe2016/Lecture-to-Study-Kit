@@ -1,3 +1,4 @@
+import { groqFetch, sendBusy } from "../server/groq.js";
 function cleanText(value) {
   return String(value || "")
     .replace(/\r/g, "")
@@ -126,7 +127,7 @@ flashcard: {id,chapterId,front,back,hint}` },
         { role: "user", content: `Student title: ${title}\nReview plan: ${days} days\nSyllabus: ${syllabus || "Not provided"}\nMode: ${mode}\n\n${promptSource}\n\nFirst understand the concepts and relationships. Then write original teaching-oriented content.` }
       ]    };
   console.log("[Groq] Full prompt/messages sent to Groq:", JSON.stringify(requestBody.messages, null, 2));
-  const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+  const response = await groqFetch("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
     body: JSON.stringify(requestBody),
@@ -187,7 +188,7 @@ export default async function handler(req, res) {
   const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
   const mode = existingKit && additionalMaterials.length ? "update" : prompt ? "prompt" : "material";
   const rawMaterials = mode === "update" ? additionalMaterials : materials;
-  const source = cleanText(rawMaterials.map((m) => m?.text || "").join("\n\n")).slice(0, 50000);
+  const source = cleanText(Array.from(new Set(rawMaterials.map((m) => m?.text || ""))).join("\n\n")).slice(0, 50000);
   const days = Math.max(1, Math.min(30, Number(body.planDays) || 7));
   const syllabus = typeof body.syllabus === "string" ? body.syllabus : "";
   const generationTitle = title || prompt;
@@ -218,6 +219,7 @@ export default async function handler(req, res) {
     }
     return res.status(200).json(shuffleAnswers(kit));
   } catch (error) {
+    if (sendBusy(error, res)) return;
     console.error("Study kit generation failed:", error);
     return res.status(502).json({ error: error instanceof Error ? error.message : "Could not generate a study kit." });
   }

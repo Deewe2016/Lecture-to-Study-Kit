@@ -1,3 +1,4 @@
+import { groqFetch, sendBusy } from "../server/groq.js";
 function clean(value) {
   return String(value || "").replace(/\s+/g, " ").trim().slice(0, 30000);
 }
@@ -12,7 +13,7 @@ export default async function handler(req, res) {
   if (!prompt) return res.status(400).json({ error: "Ask a question first." });
 
   try {
-    const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    const response = await groqFetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
       body: JSON.stringify({
@@ -63,6 +64,7 @@ export default async function handler(req, res) {
     }
     res.end();
   } catch (error) {
+    if (sendBusy(error, res)) return;
     console.error("Tutor request failed:", error);
     if (!res.headersSent) return res.status(502).json({ error: error instanceof Error ? error.message : "Tutor unavailable." });
     res.end();

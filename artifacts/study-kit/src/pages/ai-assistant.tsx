@@ -1,3 +1,4 @@
+import { aiFetch } from "@/lib/ai-fetch";
 import {TopicTag} from '@/components/study-tools'
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'wouter';
@@ -620,7 +621,7 @@ export default function AiAssistantPage() {
   const apiRequest = async (action: string, payload: Record<string, unknown>) => {
     const requestBody = { action, ...payload };
     if (action === 'ask') console.log('Ask AI frontend request:', requestBody);
-    const response = await fetch('/api/ai-assistant', {
+    const response = await aiFetch('/api/ai-assistant', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(requestBody),
@@ -955,11 +956,11 @@ export default function AiAssistantPage() {
     try {
       if (kind === 'interactive') {
         setCreateProgress('Building your interactive activity…');
-        const response = await fetch('/api/generate-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction, source: combined, sourceName, sourceFileId, sourceUrl, imageDataUrl: sourceImageDataUrl || undefined, profile: generationProfile, gradeReport: gradeContext }) });
+        const response = await aiFetch('/api/generate-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction, source: combined, sourceName, sourceFileId, sourceUrl, imageDataUrl: sourceImageDataUrl || undefined, profile: generationProfile, gradeReport: gradeContext }) });
         const responseBody = await response.text().catch(() => '');
         let payload: any = null;
         try { payload = responseBody ? JSON.parse(responseBody) : null; } catch { payload = null; }
-        if (!response.ok) throw Object.assign(new Error('Generation failed. Please try again.'), { statusCode: response.status, responseBody, finishReason: payload?.finishReason || payload?.finish_reason || payload?.choices?.[0]?.finish_reason, validationReason: payload?.validationReason || payload?.error || 'Generation endpoint returned an unsuccessful response.' });
+        if (!response.ok) throw Object.assign(new Error(response.status === 429 ? payload?.error || 'AI is busy.' : 'Generation failed. Please try again.'), { statusCode: response.status, responseBody, finishReason: payload?.finishReason || payload?.finish_reason || payload?.choices?.[0]?.finish_reason, validationReason: payload?.validationReason || payload?.error || 'Generation endpoint returned an unsuccessful response.' });
         if (payload?.document?.type === 'doc') {
           await saveGeneratedDocument(payload, instruction);
           return;
@@ -981,7 +982,7 @@ export default function AiAssistantPage() {
       if (kind !== 'document') {
         const materialType = kind === 'flashcards' ? 'flashcards' : kind === 'quiz' ? 'quiz' : 'studyPlan';
         setCreateProgress(kind === 'flashcards' ? 'Creating flashcards…' : kind === 'quiz' ? 'Creating your quiz…' : 'Creating your study plan…');
-        const response = await fetch('/api/generate-material', {
+        const response = await aiFetch('/api/generate-material', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -995,7 +996,7 @@ export default function AiAssistantPage() {
         let payload: any = null;
         try { payload = responseBody ? JSON.parse(responseBody) : null; } catch { payload = null; }
         const title = String(payload?.title || instruction || sourceName || 'Study Material').slice(0, 120);
-        if (!response.ok || payload?.materialType !== materialType) throw Object.assign(new Error('Generation failed. Please try again.'), { statusCode: response.status, responseBody, finishReason: payload?.finishReason || payload?.finish_reason || payload?.choices?.[0]?.finish_reason, validationReason: payload?.validationReason || payload?.error || 'The generated material type did not match the requested type.' });
+        if (!response.ok || payload?.materialType !== materialType) throw Object.assign(new Error(response.status === 429 ? payload?.error || 'AI is busy.' : 'Generation failed. Please try again.'), { statusCode: response.status, responseBody, finishReason: payload?.finishReason || payload?.finish_reason || payload?.choices?.[0]?.finish_reason, validationReason: payload?.validationReason || payload?.error || 'The generated material type did not match the requested type.' });
 
         const generatedType = materialType as 'flashcards' | 'quiz' | 'studyPlan';
         const cards = materialType === 'flashcards' && Array.isArray(payload.flashcards)
@@ -1038,11 +1039,11 @@ export default function AiAssistantPage() {
         return;
       }
       setCreateProgress('Writing and checking your document…');
-      const response = await fetch('/api/generate-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction: instruction || 'Create a clear study guide from the supplied source material.', source: combined, sourceName, sourceFileId, sourceUrl, imageDataUrl: sourceImageDataUrl || undefined, profile: generationProfile, gradeReport: gradeContext }) });
+      const response = await aiFetch('/api/generate-material', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instruction: instruction || 'Create a clear study guide from the supplied source material.', source: combined, sourceName, sourceFileId, sourceUrl, imageDataUrl: sourceImageDataUrl || undefined, profile: generationProfile, gradeReport: gradeContext }) });
       const responseBody = await response.text().catch(() => '');
         let payload: any = null;
         try { payload = responseBody ? JSON.parse(responseBody) : null; } catch { payload = null; }
-      if (!response.ok) throw Object.assign(new Error('Generation failed. Please try again.'), { statusCode: response.status, responseBody, validationReason: payload?.validationReason || payload?.error || 'Generation endpoint returned an unsuccessful response.' });
+      if (!response.ok) throw Object.assign(new Error(response.status === 429 ? payload?.error || 'AI is busy.' : 'Generation failed. Please try again.'), { statusCode: response.status, responseBody, validationReason: payload?.validationReason || payload?.error || 'Generation endpoint returned an unsuccessful response.' });
       await saveGeneratedDocument(payload, instruction);
     } catch (generationError) { const failure = generationError as Error & { statusCode?: number; finishReason?: string; validationReason?: string }; const detail = failure.validationReason || failure.message || 'Unknown generation error'; console.error('[Flexus] Study material generation failed', { statusCode: failure.statusCode ?? null, responseBody: (failure as any).responseBody ?? null, supabaseError: (failure as any).supabaseError ?? null, groqFinishReason: failure.finishReason ?? null, validationReason: failure.validationReason ?? detail, cause: generationError }); setCreateError('Generation failed. Please try again.'); setCreateErrorDetail(detail.slice(0, 240)); setCreateProgress(''); }
     finally { setCreateBusy(false); }

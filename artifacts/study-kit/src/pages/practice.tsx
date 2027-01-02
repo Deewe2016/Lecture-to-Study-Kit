@@ -1,3 +1,4 @@
+import { aiFetch } from "@/lib/ai-fetch";
 import { useState, useEffect, useRef } from "react";
 import { Link } from "wouter";
 import { Timer, RotateCcw, ChartNoAxesCombined } from "lucide-react";
@@ -108,7 +109,8 @@ export default function PracticePage() {
     setBusy(true);
     setError("");
     try {
-      const res = await fetch("/api/generate-material", {
+      const res = await aiFetch("/api/generate-material", {
+        cache: "reload", // Each practice round should have fresh questions.
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -130,6 +132,10 @@ export default function PracticePage() {
         }),
       });
       const payload = await res.json();
+      if (res.status === 429) {
+        setError(payload.error || "AI is busy. Please try again shortly.");
+        return;
+      }
       if (
         !res.ok ||
         !Array.isArray(payload.questions) ||

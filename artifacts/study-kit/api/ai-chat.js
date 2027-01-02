@@ -1,3 +1,4 @@
+import { groqFetch, sendBusy, compactHistory } from "../server/groq.js";
 const MODEL = "openai/gpt-oss-20b";
 
 function cleanMessage(message) {
@@ -26,46 +27,7 @@ export default async function handler(req, res) {
   }
 
   try {
-    const modelsResponse = await fetch("https://api.groq.com/openai/v1/models", {
-      method: "GET",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-    });
-    const modelsBody = await modelsResponse.text().catch(() => "");
-    console.log("Groq models API response:", {
-      status: modelsResponse.status,
-      ok: modelsResponse.ok,
-      body: modelsBody,
-    });
-
-    if (!modelsResponse.ok) {
-      return res.status(502).json({
-        error: `Groq models API HTTP ${modelsResponse.status}: ${modelsBody}`,
-      });
-    }
-
-    let modelsData;
-    try {
-      modelsData = JSON.parse(modelsBody);
-    } catch (parseError) {
-      console.error("Groq models API returned invalid JSON:", parseError);
-      return res.status(502).json({ error: `Invalid Groq models response: ${modelsBody}` });
-    }
-
-    const availableModelIds = Array.isArray(modelsData?.data)
-      ? modelsData.data.map((model) => model?.id).filter(Boolean)
-      : [];
-    console.log("Groq available model IDs:", availableModelIds);
-
-    if (!availableModelIds.includes(requestedModel)) {
-      return res.status(502).json({
-        error: `Configured chat model ${requestedModel} was not returned by Groq /models. Full response: ${modelsBody}`,
-      });
-    }
-
-    const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    const response = await groqFetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -81,7 +43,7 @@ export default async function handler(req, res) {
             role: "system",
             content: requestedSystemPrompt,
           },
-          ...messages,
+          ...compactHistory(messages),
         ],
       }),
     });
@@ -132,6 +94,7 @@ export default async function handler(req, res) {
 
     res.end();
   } catch (error) {
+    if (sendBusy(error, res)) return;
     console.error("AI Chat request failed:", error);
     if (!res.headersSent) {
       return res.status(502).json({ error: error instanceof Error ? error.message : "AI Chat is unavailable." });
