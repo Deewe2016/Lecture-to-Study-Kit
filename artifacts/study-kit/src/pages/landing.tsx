@@ -70,13 +70,20 @@ const audiences = [
   },
 ];
 
-export function Brand() {
+export function Brand({ showAuthor = false }: { showAuthor?: boolean } = {}) {
   return (
     <Link href="/dashboard" className="flex items-center gap-3">
       <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-primary-foreground flex-shrink-0">
         <GraduationCap size={19} />
       </span>
-      <span className="font-serif text-[17px] tracking-[-.02em] text-foreground">Flexus</span>
+      <span className="flex flex-col whitespace-nowrap leading-tight sm:flex-row sm:items-center sm:gap-3">
+        <span className="font-serif text-[17px] tracking-[-.02em] text-foreground">Flexus</span>
+        {showAuthor && (
+          <span className="text-sm font-bold text-primary sm:rounded-full sm:bg-primary/10 sm:px-3 sm:py-1 sm:text-base">
+            By Derek
+          </span>
+        )}
+      </span>
     </Link>
   );
 }
@@ -199,7 +206,7 @@ export default function LandingPage() {
     <main className="grain min-h-[100dvh] scroll-smooth overflow-x-hidden bg-background text-foreground">
       <nav className="sticky top-0 z-50 border-b border-border/70 bg-background/90 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-5 sm:px-8">
-          <Brand />
+          <Brand showAuthor />
           <div className="flex items-center gap-2 sm:gap-3">
             <Link
               href="/auth"
@@ -225,11 +232,12 @@ export default function LandingPage() {
             One workspace for every study session
           </div>
           <h1 className="slide-up delay-1 mt-7 text-5xl font-semibold tracking-[-.055em] sm:text-6xl md:text-7xl">
-            Prepare for your next
-            <span className="block text-primary">test or competition.</span>
+            Stop Toggling 5 Tabs
+            <span className="block text-primary">Just to Study.</span>
           </h1>
           <p className="slide-up delay-2 mx-auto mt-6 max-w-2xl text-base leading-7 text-muted-foreground sm:text-lg">
-            Organize your notes, split tasks with a study partner and turn missed questions into tomorrow’s practice.
+            Flexus brings your notes, flashcards, chat, calendar, and lecture
+            videos into one clean AI workspace.
           </p>
           <div className="slide-up delay-3 mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <Link
