@@ -70,20 +70,13 @@ const audiences = [
   },
 ];
 
-export function Brand({ showAuthor = false }: { showAuthor?: boolean } = {}) {
+export function Brand() {
   return (
     <Link href="/dashboard" className="flex items-center gap-3">
       <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-primary-foreground flex-shrink-0">
         <GraduationCap size={19} />
       </span>
-      <span className="flex flex-col whitespace-nowrap leading-tight sm:flex-row sm:items-center sm:gap-3">
-        <span className="font-serif text-[17px] tracking-[-.02em] text-foreground">Flexus</span>
-        {showAuthor && (
-          <span className="text-sm font-bold text-primary sm:rounded-full sm:bg-primary/10 sm:px-3 sm:py-1 sm:text-base">
-            By Derek
-          </span>
-        )}
-      </span>
+      <span className="font-serif text-[17px] tracking-[-.02em] text-foreground">Flexus</span>
     </Link>
   );
 }
@@ -206,7 +199,7 @@ export default function LandingPage() {
     <main className="grain min-h-[100dvh] scroll-smooth overflow-x-hidden bg-background text-foreground">
       <nav className="sticky top-0 z-50 border-b border-border/70 bg-background/90 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-5 sm:px-8">
-          <Brand showAuthor />
+          <Brand />
           <div className="flex items-center gap-2 sm:gap-3">
             <Link
               href="/auth"
@@ -256,6 +249,19 @@ export default function LandingPage() {
             </a>
           </div>
         </div>
+        <section aria-labelledby="creator-heading" className="relative mx-auto mt-12 max-w-3xl rounded-3xl border border-primary/20 bg-card p-6 text-left sm:p-9">
+          <h2 id="creator-heading" className="text-2xl font-semibold tracking-tight text-primary">
+            Why I built Flexus
+          </h2>
+          <div className="mt-4 space-y-4 text-base leading-7 text-foreground">
+            <p>
+              <strong>Hi, I'm Derek, and I'm in fifth grade.</strong> I built Flexus, a workspace that makes learning easier by bringing all your study needs together in one place. With Flexus, you can take notes, organize files, create whiteboards, set goals, schedule events, collaborate with others, get feedback on your work, and generate personalized study materials with AI.
+            </p>
+            <p>
+              I created Flexus to help students learn more effectively by using AI to provide study materials, personalized plans, and feedback instead of simply giving them answers. I built Flexus with the help of large language models (LLMs), and I'm still working to improve it.
+            </p>
+          </div>
+        </section>
         <DashboardMockup />
       </section>
 
@@ -389,7 +395,7 @@ export default function LandingPage() {
           </div>
 
           <p className="text-[11px] text-muted-foreground sm:text-right">
-            © 2026 Flexus. Built for students. <span className="ml-2 font-medium text-foreground">By Derek</span>
+            © 2026 Flexus. Built for students.
           </p>
         </div>
       </footer>
