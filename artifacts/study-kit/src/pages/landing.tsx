@@ -249,20 +249,20 @@ export default function LandingPage() {
             </a>
           </div>
         </div>
-        <section aria-labelledby="creator-heading" className="relative mx-auto mt-12 max-w-3xl rounded-3xl border border-primary/20 bg-card p-6 text-left sm:p-9">
-          <h2 id="creator-heading" className="text-2xl font-semibold tracking-tight text-primary">
+        <DashboardMockup />
+        <section aria-labelledby="creator-heading" className="relative mx-auto mt-12 max-w-2xl text-left">
+          <h2 id="creator-heading" className="text-base font-medium text-foreground">
             Why I built Flexus
           </h2>
-          <div className="mt-4 space-y-4 text-base leading-7 text-foreground">
+          <div className="mt-3 space-y-3 text-sm leading-6 text-muted-foreground">
             <p>
-              <strong>Hi, I'm Derek, and I'm in fifth grade.</strong> I built Flexus, a workspace that makes learning easier by bringing all your study needs together in one place. With Flexus, you can take notes, organize files, create whiteboards, set goals, schedule events, collaborate with others, get feedback on your work, and generate personalized study materials with AI.
+              Hi, I'm Derek, and I'm in fifth grade. I built Flexus, a workspace that makes learning easier by bringing all your study needs together in one place. With Flexus, you can take notes, organize files, create whiteboards, set goals, schedule events, collaborate with others, get feedback on your work, and generate personalized study materials with AI.
             </p>
             <p>
               I created Flexus to help students learn more effectively by using AI to provide study materials, personalized plans, and feedback instead of simply giving them answers. I built Flexus with the help of large language models (LLMs), and I'm still working to improve it.
             </p>
           </div>
         </section>
-        <DashboardMockup />
       </section>
 
       <section id="features" className="scroll-mt-20 border-y border-border/70 bg-card/[.28] px-5 py-20 sm:px-8 sm:py-28">
