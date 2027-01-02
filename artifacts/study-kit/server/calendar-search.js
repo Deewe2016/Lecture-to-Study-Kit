@@ -91,7 +91,10 @@ export async function calendarSearch(body, res) {
       );
       if (!response.ok) throw Error();
       const data = await response.json();
-      const { indexes } = JSON.parse(data.choices[0].message.content);
+      const content = data.choices[0].message.content
+        .trim()
+        .replace(/^```(?:json)?\s*|\s*```$/gi, "");
+      const { indexes } = JSON.parse(content);
       if (!Array.isArray(indexes)) throw Error();
       for (const n of indexes)
         if (Number.isInteger(n) && n >= 0 && n < batch.length)
@@ -100,11 +103,9 @@ export async function calendarSearch(body, res) {
     return res.status(200).json({ ids: [...ids] });
   } catch (error) {
     if (sendBusy(error, res)) return;
-    return res
-      .status(502)
-      .json({
-        error:
-          "AI search couldn’t finish. Try an exact event title or search again later.",
-      });
+    return res.status(502).json({
+      error:
+        "AI search couldn’t finish. Try an exact event title or search again later.",
+    });
   }
 }

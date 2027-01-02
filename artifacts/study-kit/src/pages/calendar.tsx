@@ -1,3 +1,4 @@
+import {simpleMatches} from "@/lib/calendar-match"
 import {StudyBox} from "@/components/workspace-ai"
 import {readDraft} from "@/lib/study-draft"
 import { aiFetch } from "@/lib/ai-fetch";
@@ -709,6 +710,8 @@ function EventEditor({
   const [aiEvents, setAiEvents] = useState<AIEventDraft[]>([]);
   const [aiSuccess, setAiSuccess] = useState('');
   const [aiMode, setAiMode] = useState<'create' | 'delete'>('create');
+  const [manualSearch,setManualSearch]=useState(false);
+  const [filterText,setFilterText]=useState('');
   const [aiDeleteEvents, setAiDeleteEvents] = useState<CalendarEvent[]>([]);
   const [aiDeleteSelectedIds, setAiDeleteSelectedIds] = useState<string[]>([]);
 
@@ -945,8 +948,11 @@ function EventEditor({
     setAiSuccess('');
     setAiDeleteEvents([]);
     setAiDeleteSelectedIds([]);
+    setFilterText('');
+    setManualSearch(false);
+    const owned: CalendarEvent[] = [];
+    let loaded = false;
     try {
-      const owned: CalendarEvent[] = [];
       // Page through the owner's calendar, including older series.
       for (let offset = 0; ; offset += 500) {
         const rows = await api<CalendarEvent[]>(
@@ -959,9 +965,16 @@ function EventEditor({
         setError('You have no events of your own to delete.');
         return;
       }
+      loaded = true;
+      const local = simpleMatches(owned, aiDescription);
+      if (local) {
+        setAiDeleteEvents(local);
+        setAiDeleteSelectedIds(local.filter(e=>!e.recurrence_rule).map(e=>e.id));
+        return;
+      }
       const matches: CalendarEvent[] = [];
-      for (let i = 0; i < owned.length; i += 500) {
-        const batch = owned.slice(i, i + 500);
+      for (let i = 0; i < owned.length; i += 50) {
+        const batch = owned.slice(i, i + 50);
         const response = await aiFetch('/api/generate-events', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -981,30 +994,33 @@ function EventEditor({
           }),
         });
         const data = await response.json().catch(() => null);
-        if (!response.ok) {
-          setError(data?.error || 'Could not search your calendar. Try again.');
-          return;
-        }
-        const ids = new Set(Array.isArray(data?.ids) ? data.ids : []);
+        if (!response.ok || !Array.isArray(data?.ids)) throw new Error();
+        const ids = new Set(data.ids);
         matches.push(...batch.filter(e => ids.has(e.id)));
       }
       if (!matches.length) {
-        setError('No matching events found. Try an exact event title or a different date.');
+        setManualSearch(true);
+        setAiDeleteEvents(owned);
         return;
       }
       setAiDeleteEvents(matches);
       // A recurring row deletes every occurrence. Always require explicit selection.
       setAiDeleteSelectedIds(matches.filter(e => !e.recurrence_rule).map(e => e.id));
     } catch {
-      setError('Could not search your calendar. Please try again.');
+      if (loaded) {
+        setManualSearch(true);
+        setAiDeleteEvents(owned);
+      } else setError('Could not load your calendar. Please try again.');
     } finally {
       setAiGenerating(false);
     }
   };
 
+  const visibleMatches = aiDeleteEvents.filter(e=>!manualSearch || (e.title+' '+formatInputDate(new Date(e.start_at))).toLowerCase().includes(filterText.trim().toLowerCase()));
+
   const deleteSelectedAIEvents = async () => {
     if (!me?.id || aiSaving || aiGenerating) return;
-    const selected = aiDeleteEvents.filter(e => e.owner_id === me.id && aiDeleteSelectedIds.includes(e.id));
+    const selected = visibleMatches.filter(e => e.owner_id === me.id && aiDeleteSelectedIds.includes(e.id));
     if (!selected.length) return;
     setAiSaving(true);
     setError('');
@@ -1166,7 +1182,11 @@ function EventEditor({
       <option value={10080}>1 week before</option>
     </select>}
   </div>
-</div>}{aiMode === 'create' && <><label className="block max-w-xs text-xs font-medium">How many weeks?<input type="text" inputMode="numeric" value={aiWeeks} onChange={e=>setAiWeeks(e.target.value)} placeholder="Number of weeks (e.g. 12)" className="mt-2 h-10 w-full rounded-lg border border-input bg-card px-3 text-sm" /></label><div className="flex flex-wrap gap-2">{['Class every Monday 5-6pm','Team meeting every Friday at 2pm for 1 hour','Study session daily at 8pm for 30 minutes'].map(v=><button key={v} type="button" onClick={()=>setAiDescription(v)} className="rounded-full border border-border bg-card px-3 py-2 text-xs hover:bg-secondary">{v}</button>)}</div><div className="space-y-2"><p className="text-xs font-medium">Event color</p><div className="flex flex-wrap items-center gap-3">{COLORS.map((color) => <button key={color.id} type="button" onClick={() => setAiColor(color.id)} aria-label={color.label} aria-pressed={aiColor === color.id} className={`h-7 w-7 rounded-full border-2 transition ${aiColor === color.id ? 'border-white ring-2 ring-white/40' : 'border-transparent hover:border-white/50'}`} style={{ backgroundColor: color.value }} />)}</div></div></>}<button type="button" onClick={()=>void (aiMode === 'delete' ? findAIEventsToDelete() : generateAIEvents())} disabled={aiGenerating||aiSaving||!aiDescription.trim()} className={`inline-flex items-center gap-2 rounded-lg px-5 py-3 text-sm font-semibold text-white disabled:opacity-50 ${aiMode === 'delete' ? 'bg-red-600 hover:bg-red-700' : 'bg-primary text-primary-foreground'}`}>{aiGenerating?<Loader2 size={16} className="animate-spin"/>:<Sparkles size={16}/>} {aiGenerating ? (aiMode === 'delete' ? 'Finding events…' : 'Generating events…') : (aiMode === 'delete' ? 'Find Events to Delete' : 'Generate Events')}</button>{aiEvents.length>0&&<div className="space-y-4 border-t border-border pt-6"><div className="flex items-center justify-between"><h3 className="text-lg font-semibold">Preview events</h3><button type="button" onClick={()=>void saveAIEvents()} disabled={aiSaving} className="rounded-lg bg-primary px-4 py-3 text-xs font-semibold text-primary-foreground">{aiSaving?'Saving…':'Save all events'}</button></div>{aiEvents.map(item=><article key={item.id} className="rounded-xl border border-border bg-card p-4"><div className="flex items-start gap-3"><span className="mt-3 h-3 w-3 rounded-full" style={{backgroundColor:EVENT_COLOR[item.color]||EVENT_COLOR.blueberry}}/><div className="min-w-0 flex-1 space-y-3"><p className="text-xs text-muted-foreground">{fullDateLabel(new Date((item.startDate.toLowerCase()==="today"?formatInputDate(new Date()):item.startDate)+"T00:00:00"))}</p><input value={item.title} aria-label="Event title" onChange={e=>setAiEvents(cur=>cur.map(v=>v.id===item.id?{...v,title:e.target.value}:v))} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm font-semibold"/>{!item.allDay && <div className="grid gap-3 sm:grid-cols-2"><label className="text-xs">Start time<input type="time" value={item.startTime} onChange={e=>setAiEvents(cur=>cur.map(v=>v.id===item.id?{...v,startTime:e.target.value}:v))} className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3"/></label><label className="text-xs">End time<input type="time" value={item.endTime} onChange={e=>setAiEvents(cur=>cur.map(v=>v.id===item.id?{...v,endTime:e.target.value}:v))} className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3"/></label></div>}<div className="grid gap-3 sm:grid-cols-2"><label className="text-xs">Recurrence<select value={item.recurrence} onChange={e=>setAiEvents(cur=>cur.map(v=>v.id===item.id?{...v,recurrence:e.target.value as AIEventDraft['recurrence']}:v))} className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3"><option value="none">One time</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></label><label className="text-xs">Color<select value={item.color} onChange={e=>setAiEvents(cur=>cur.map(v=>v.id===item.id?{...v,color:e.target.value}:v))} className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3">{COLORS.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}</select></label><label className="text-xs sm:col-span-2">Start date<input type="date" value={item.startDate.toLowerCase()==='today'?formatInputDate(new Date()):item.startDate} onChange={e=>setAiEvents(cur=>cur.map(v=>v.id===item.id?{...v,startDate:e.target.value}:v))} className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3"/></label></div><div className="text-xs text-muted-foreground">{item.allDay ? 'All day · ' : ''}{item.recurrence==='weekly'&&item.daysOfWeek.length?'Weekly: '+item.daysOfWeek.join(', '):item.recurrence==='none'?'One time':item.recurrence} · {COLORS.find(c=>c.id===item.color)?.label}</div></div><button type="button" aria-label="Remove event" onClick={()=>setAiEvents(cur=>cur.filter(v=>v.id!==item.id))} className="rounded-md p-2 hover:bg-secondary"><X size={16}/></button></div></article>)}</div>}{aiMode === 'delete' && aiDeleteEvents.length > 0 && <div className="space-y-4 border-t border-border pt-6"><h3 className="text-lg font-semibold text-red-500">Review matches before deleting</h3><p className="text-sm">Only checked events will be permanently deleted. For a single recurring date, open that occurrence in the calendar.</p><div className="space-y-3">{aiDeleteEvents.map(event => <label key={event.id} className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-card p-4"><input type="checkbox" disabled={aiSaving} checked={aiDeleteSelectedIds.includes(event.id)} onChange={e => setAiDeleteSelectedIds(current => e.target.checked ? [...new Set([...current, event.id])] : current.filter(id => id !== event.id))} className="mt-1 h-4 w-4 shrink-0"/><span className="mt-1 h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: EVENT_COLOR[event.color] || EVENT_COLOR.blueberry }}/><span className="min-w-0 flex-1"><span className="block text-sm font-semibold">{event.title}</span><span className="mt-1 block text-xs text-muted-foreground">{event.all_day ? new Date(event.start_at).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) + ' · All day' : fullDateLabel(new Date(event.start_at)) + ' · ' + timeLabel(event.start_at) + '–' + timeLabel(event.end_at)}{event.recurrence_rule ? ' · Selecting this deletes the entire series' : ''}</span></span></label>)}</div><button type="button" onClick={() => void deleteSelectedAIEvents()} disabled={aiSaving || aiDeleteSelectedIds.length === 0} className="rounded-lg bg-red-600 px-5 py-3 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50">{aiSaving ? 'Deleting…' : 'Delete Selected Events'}</button></div>}</section> : <div className="calendar-tab-panel-inner">
+</div>}{aiMode === 'create' && <><label className="block max-w-xs text-xs font-medium">How many weeks?<input type="text" inputMode="numeric" value={aiWeeks} onChange={e=>setAiWeeks(e.target.value)} placeholder="Number of weeks (e.g. 12)" className="mt-2 h-10 w-full rounded-lg border border-input bg-card px-3 text-sm" /></label><div className="flex flex-wrap gap-2">{['Class every Monday 5-6pm','Team meeting every Friday at 2pm for 1 hour','Study session daily at 8pm for 30 minutes'].map(v=><button key={v} type="button" onClick={()=>setAiDescription(v)} className="rounded-full border border-border bg-card px-3 py-2 text-xs hover:bg-secondary">{v}</button>)}</div><div className="space-y-2"><p className="text-xs font-medium">Event color</p><div className="flex flex-wrap items-center gap-3">{COLORS.map((color) => <button key={color.id} type="button" onClick={() => setAiColor(color.id)} aria-label={color.label} aria-pressed={aiColor === color.id} className={`h-7 w-7 rounded-full border-2 transition ${aiColor === color.id ? 'border-white ring-2 ring-white/40' : 'border-transparent hover:border-white/50'}`} style={{ backgroundColor: color.value }} />)}</div></div></>}<button type="button" onClick={()=>void (aiMode === 'delete' ? findAIEventsToDelete() : generateAIEvents())} disabled={aiGenerating||aiSaving||!aiDescription.trim()} className={`inline-flex items-center gap-2 rounded-lg px-5 py-3 text-sm font-semibold text-white disabled:opacity-50 ${aiMode === 'delete' ? 'bg-red-600 hover:bg-red-700' : 'bg-primary text-primary-foreground'}`}>{aiGenerating?<Loader2 size={16} className="animate-spin"/>:<Sparkles size={16}/>} {aiGenerating ? (aiMode === 'delete' ? 'Finding events…' : 'Generating events…') : (aiMode === 'delete' ? 'Find Events to Delete' : 'Generate Events')}</button>{aiEvents.length>0&&<div className="space-y-4 border-t border-border pt-6"><div className="flex items-center justify-between"><h3 className="text-lg font-semibold">Preview events</h3><button type="button" onClick={()=>void saveAIEvents()} disabled={aiSaving} className="rounded-lg bg-primary px-4 py-3 text-xs font-semibold text-primary-foreground">{aiSaving?'Saving…':'Save all events'}</button></div>{aiEvents.map(item=><article key={item.id} className="rounded-xl border border-border bg-card p-4"><div className="flex items-start gap-3"><span className="mt-3 h-3 w-3 rounded-full" style={{backgroundColor:EVENT_COLOR[item.color]||EVENT_COLOR.blueberry}}/><div className="min-w-0 flex-1 space-y-3"><p className="text-xs text-muted-foreground">{fullDateLabel(new Date((item.startDate.toLowerCase()==="today"?formatInputDate(new Date()):item.startDate)+"T00:00:00"))}</p><input value={item.title} aria-label="Event title" onChange={e=>setAiEvents(cur=>cur.map(v=>v.id===item.id?{...v,title:e.target.value}:v))} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm font-semibold"/>{!item.allDay && <div className="grid gap-3 sm:grid-cols-2"><label className="text-xs">Start time<input type="time" value={item.startTime} onChange={e=>setAiEvents(cur=>cur.map(v=>v.id===item.id?{...v,startTime:e.target.value}:v))} className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3"/></label><label className="text-xs">End time<input type="time" value={item.endTime} onChange={e=>setAiEvents(cur=>cur.map(v=>v.id===item.id?{...v,endTime:e.target.value}:v))} className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3"/></label></div>}<div className="grid gap-3 sm:grid-cols-2"><label className="text-xs">Recurrence<select value={item.recurrence} onChange={e=>setAiEvents(cur=>cur.map(v=>v.id===item.id?{...v,recurrence:e.target.value as AIEventDraft['recurrence']}:v))} className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3"><option value="none">One time</option><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></label><label className="text-xs">Color<select value={item.color} onChange={e=>setAiEvents(cur=>cur.map(v=>v.id===item.id?{...v,color:e.target.value}:v))} className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3">{COLORS.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}</select></label><label className="text-xs sm:col-span-2">Start date<input type="date" value={item.startDate.toLowerCase()==='today'?formatInputDate(new Date()):item.startDate} onChange={e=>setAiEvents(cur=>cur.map(v=>v.id===item.id?{...v,startDate:e.target.value}:v))} className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3"/></label></div><div className="text-xs text-muted-foreground">{item.allDay ? 'All day · ' : ''}{item.recurrence==='weekly'&&item.daysOfWeek.length?'Weekly: '+item.daysOfWeek.join(', '):item.recurrence==='none'?'One time':item.recurrence} · {COLORS.find(c=>c.id===item.color)?.label}</div></div><button type="button" aria-label="Remove event" onClick={()=>setAiEvents(cur=>cur.filter(v=>v.id!==item.id))} className="rounded-md p-2 hover:bg-secondary"><X size={16}/></button></div></article>)}</div>}{aiMode === 'delete' && aiDeleteEvents.length > 0 && <div className="space-y-4 border-t border-border pt-6"><h3 className="text-lg font-semibold text-red-500">{manualSearch?'Choose events manually':'Review matches before deleting'}</h3>
+            {manualSearch && <div className="space-y-2">
+              <p className="text-sm">No reliable matches. Search your own events by title or date, then check the ones you want to delete.</p>
+              <input type="search" aria-label="Filter calendar events" placeholder="Event title or YYYY-MM-DD" className="w-full rounded-xl border border-border bg-background px-3 py-2" value={filterText} disabled={aiSaving} onChange={e=>{setFilterText(e.target.value);setAiDeleteSelectedIds([])}}/>
+            </div>}<p className="text-sm">Only checked events will be permanently deleted. For a single recurring date, open that occurrence in the calendar.</p><div className="space-y-3">{!visibleMatches.length && <p>No matching events.</p>}{visibleMatches.map(event => <label key={event.id} className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-card p-4"><input type="checkbox" disabled={aiSaving} checked={aiDeleteSelectedIds.includes(event.id)} onChange={e => setAiDeleteSelectedIds(current => e.target.checked ? [...new Set([...current, event.id])] : current.filter(id => id !== event.id))} className="mt-1 h-4 w-4 shrink-0"/><span className="mt-1 h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: EVENT_COLOR[event.color] || EVENT_COLOR.blueberry }}/><span className="min-w-0 flex-1"><span className="block text-sm font-semibold">{event.title}</span><span className="mt-1 block text-xs text-muted-foreground">{event.all_day ? new Date(event.start_at).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) + ' · All day' : fullDateLabel(new Date(event.start_at)) + ' · ' + timeLabel(event.start_at) + '–' + timeLabel(event.end_at)}{event.recurrence_rule ? ' · Selecting this deletes the entire series' : ''}</span></span></label>)}</div><button type="button" onClick={() => void deleteSelectedAIEvents()} disabled={aiSaving || aiDeleteSelectedIds.length === 0} className="rounded-lg bg-red-600 px-5 py-3 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50">{aiSaving ? 'Deleting…' : 'Delete Selected Events'}</button></div>}</section> : <div className="calendar-tab-panel-inner">
           {!initialEvent&&!title&&<div className="mb-3 flex flex-wrap gap-2">{['Practice','Competition','Exam','Deadline'].map(t=><button type="button" key={t} onClick={()=>setTitle(t+' · ')} className="rounded-full bg-primary/10 px-3 py-2 text-xs text-primary">{t}</button>)}</div>}
           <input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus placeholder="Event title" className="w-full border-0 bg-transparent font-serif text-4xl tracking-tight outline-none placeholder:text-muted-foreground/50 sm:text-5xl" />
 

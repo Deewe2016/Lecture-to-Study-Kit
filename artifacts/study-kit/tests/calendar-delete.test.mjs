@@ -80,3 +80,27 @@ test("AI search returns only known IDs, handles no matches and preserves creatio
     "Science",
   );
 });
+
+import { simpleMatches } from "../src/lib/calendar-match.ts";
+test("local calendar search handles natural titles, dates, weekdays and all events", () => {
+  const today = new Date(2030, 0, 1, 10);
+  const sample = [
+    ...events,
+    { id: "later", title: "Martial arts", start_at: "2030-10-01T10:00" },
+  ];
+  assert.deepEqual(simpleMatches(sample, "Please delete all my art classes"), [
+    sample[0],
+  ]);
+  assert.deepEqual(simpleMatches(sample, "Delete all events in October"), [
+    sample[2],
+  ]);
+  assert.deepEqual(
+    simpleMatches(sample, "Clear my events today", today),
+    events,
+  );
+  assert.deepEqual(simpleMatches(sample, "Remove every Tuesday event"), sample);
+  assert.deepEqual(simpleMatches(sample, "delete everything"), sample);
+  assert.equal(simpleMatches(sample, "delete everything except art"), null);
+  assert.equal(simpleMatches(sample, "remove math after lunch"), null);
+  assert.equal(simpleMatches(sample, "delete"), null);
+});
