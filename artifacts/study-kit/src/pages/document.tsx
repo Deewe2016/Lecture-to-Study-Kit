@@ -866,7 +866,7 @@ export default function DocumentPage({ params }: { params: { id: string } }) {
             <p className="mt-3 text-xs text-muted-foreground">New people are added as Commenters so they can leave comments. Change someone to Viewer if you want read-only access.</p><div className="mt-5 flex justify-end"><button type="button" className="document-editor-button" onClick={() => setShareOpen(false)}>Done</button></div>
           </div>
         </div>,
-        document.body
+        window.document.body
       )}
       {commentsOpen && <aside className="document-comments-panel" aria-label="Document comments">
         <div className="flex items-center justify-between border-b border-border pb-3"><h2 className="font-semibold">Comments</h2><button type="button" className="document-editor-icon-button" onClick={() => setCommentsOpen(false)} aria-label="Close comments"><X size={17}/></button></div>
